@@ -137,6 +137,41 @@ describe("auto-hidden sidebar rail", () => {
     },
   );
 
+  it("stays out while the pointer left the window over it, as when the Dock comes up", async () => {
+    vi.useFakeTimers();
+    try {
+      await renderSidebar();
+      vi.spyOn(slot("sidebar-container"), "getBoundingClientRect").mockReturnValue({
+        left: 0,
+        right: 256,
+        top: 0,
+        bottom: 800,
+      } as DOMRect);
+      const moveTo = (clientX: number) =>
+        act(() => {
+          document.body.dispatchEvent(
+            new MouseEvent("pointermove", { bubbles: true, clientX, clientY: 400 }),
+          );
+        });
+      // Pushed against the edge, the Dock comes up over the pointer, so no pointerenter reaches
+      // the panel.
+      await moveTo(2);
+      await act(() => {
+        slot("sidebar-edge").dispatchEvent(
+          new MouseEvent("pointerover", { bubbles: true, relatedTarget: document.body }),
+        );
+      });
+      await act(() => vi.advanceTimersByTime(6_000));
+      expect(slot("sidebar-container").dataset.autoHide).toBe("revealed");
+
+      await moveTo(600);
+      await act(() => vi.advanceTimersByTime(2_000));
+      expect(slot("sidebar-container").dataset.autoHide).toBe("hidden");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("is inert while the sidebar is hidden", async () => {
     await renderSidebar();
     expect(slot("sidebar-container").dataset.autoHide).toBe("hidden");

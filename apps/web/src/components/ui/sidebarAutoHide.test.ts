@@ -9,6 +9,8 @@ function setup(held = { value: false }) {
   const autoHide = createSidebarAutoHide({
     onRevealedChange: (revealed) => changes.push(revealed),
     isHeld: () => held.value,
+    // The panel spans x 0–256 once it is out.
+    covers: (x) => x <= 256,
   });
   return { autoHide, changes, held };
 }
@@ -51,6 +53,18 @@ describe("auto-hidden sidebar", () => {
   it("hides after the delay when the pointer touches the edge and turns back", () => {
     const { autoHide, changes } = setup();
     autoHide.edgeEntered();
+    vi.advanceTimersByTime(SIDEBAR_AUTO_HIDE_DELAY_MS);
+    expect(changes).toEqual([true, false]);
+  });
+
+  it("stays while the pointer left the window over it, as when the Dock comes up", () => {
+    const { autoHide, changes } = setup();
+    autoHide.pointerMoved(2, 400);
+    autoHide.edgeEntered();
+    vi.advanceTimersByTime(SIDEBAR_AUTO_HIDE_DELAY_MS * 3);
+    expect(changes).toEqual([true]);
+
+    autoHide.pointerMoved(600, 400);
     vi.advanceTimersByTime(SIDEBAR_AUTO_HIDE_DELAY_MS);
     expect(changes).toEqual([true, false]);
   });

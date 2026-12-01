@@ -146,8 +146,21 @@ function SidebarProvider({
         document.querySelector(
           "[data-slot='sidebar-container'][data-auto-hide] :is([data-popup-open], :focus-visible)",
         ) !== null,
+      covers: (x, y) => {
+        const sidebar = document.querySelector("[data-slot='sidebar-container'][data-auto-hide]");
+        if (sidebar === null) return false;
+        const { left, right, top, bottom } = sidebar.getBoundingClientRect();
+        return x >= left && x <= right && y >= top && y <= bottom;
+      },
     }),
   );
+  React.useEffect(() => {
+    if (!autoHideActive) return;
+    const track = (event: PointerEvent) =>
+      autoHideController.pointerMoved(event.clientX, event.clientY);
+    document.addEventListener("pointermove", track, { passive: true });
+    return () => document.removeEventListener("pointermove", track);
+  }, [autoHideActive, autoHideController]);
   React.useLayoutEffect(
     () => autoHideController.setDelayMs(autoHideDelayMs),
     [autoHideController, autoHideDelayMs],

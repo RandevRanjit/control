@@ -52,6 +52,10 @@ export class DesktopPreReadyElectronOptions extends Context.Service<
 export const make = Effect.gen(function* () {
   const platform = yield* HostProcessPlatform;
   return yield* Effect.sync((): DesktopPreReadyElectronOptions["Service"] => {
+    // With RenderDocument every new document in a browser `<webview>` gets a
+    // spurious `resize` right after it loads, which Chrome never sends. A page
+    // that reloads on resize then reloads forever (13 Dec 2026).
+    Electron.app.commandLine.appendSwitch("disable-features", "RenderDocument");
     const linuxPasswordStoreCommandLine =
       platform === "linux"
         ? readCommandLineSwitchValue(Electron.app.commandLine, "password-store")

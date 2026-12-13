@@ -6,7 +6,7 @@ import {
   ThreadId,
   type PreviewSessionSnapshot,
 } from "@control/contracts";
-import { normalizePreviewUrl } from "@control/shared/preview";
+import { resolveAddressBarInput } from "@control/shared/preview";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, AppState, Platform, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -226,7 +226,7 @@ function BrowserAddressBar({
     const value = draft ?? url;
     setDraft(null);
     try {
-      onCommand({ type: "navigate", url: normalizePreviewUrl(value) });
+      onCommand({ type: "navigate", url: resolveAddressBarInput(value) });
     } catch {
       Alert.alert("Could not open this address", "Enter an http or https URL.");
     }

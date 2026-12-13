@@ -6,6 +6,7 @@ import {
   loginOrigin,
   newPreviewTabId,
   normalizePreviewUrl,
+  resolveAddressBarInput,
 } from "./preview.ts";
 
 describe("newPreviewTabId", () => {
@@ -89,6 +90,36 @@ describe("normalizePreviewUrl", () => {
         /user|password|access_token|secret|fragment/,
       );
     }
+  });
+});
+
+describe("resolveAddressBarInput", () => {
+  it.each([
+    ["github", "https://www.google.com/search?q=github"],
+    ["youtube", "https://www.google.com/search?q=youtube"],
+    ["how to center a div", "https://www.google.com/search?q=how+to+center+a+div"],
+    ["c++ & rust?", "https://www.google.com/search?q=c%2B%2B+%26+rust%3F"],
+  ])("searches the web for %j", (input, expected) => {
+    expect(resolveAddressBarInput(input)).toBe(expected);
+  });
+
+  it.each([
+    ["github.com", "https://github.com/"],
+    ["en.wikipedia.org/wiki/Delft", "https://en.wikipedia.org/wiki/Delft"],
+    ["localhost:5173", "http://localhost:5173/"],
+    ["127.0.0.1:8765/pace.html?v=8", "http://127.0.0.1:8765/pace.html?v=8"],
+    ["10.0.0.2", "https://10.0.0.2/"],
+    ["devbox:3000/app", "https://devbox:3000/app"],
+    ["https://example.com/a?b=c", "https://example.com/a?b=c"],
+  ])("opens %j as an address", (input, expected) => {
+    expect(resolveAddressBarInput(input)).toBe(expected);
+  });
+
+  it("still refuses addresses it can't open", () => {
+    expect(() => resolveAddressBarInput("   ")).toThrow(PreviewUrlNormalizationError);
+    expect(() => resolveAddressBarInput("ftp://example.com/file")).toThrow(
+      PreviewUrlNormalizationError,
+    );
   });
 });
 

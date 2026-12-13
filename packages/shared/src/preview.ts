@@ -97,6 +97,27 @@ export function normalizePreviewUrl(rawUrl: string): string {
   return parsed.href;
 }
 
+/**
+ * What an address bar opens for typed text: the address when it reads as one (a scheme,
+ * a loopback host, an IP, a host with a port, or a dotted name such as `github.com`),
+ * otherwise a web search for the text, so `github` or `youtube` search like they do in
+ * any browser. Throws `PreviewUrlNormalizationError` like `normalizePreviewUrl`.
+ */
+export function resolveAddressBarInput(rawInput: string): string {
+  const trimmed = rawInput.trim();
+  if (trimmed.length === 0 || readsAsAddress(trimmed)) return normalizePreviewUrl(rawInput);
+  return `https://www.google.com/search?${new URLSearchParams({ q: trimmed })}`;
+}
+
+function readsAsAddress(text: string): boolean {
+  if (/\s/.test(text)) return false;
+  if (/^[A-Za-z][A-Za-z\d+.-]*:\/\//.test(text) || LOOPBACK_PREFIX_PATTERN.test(text)) return true;
+  const host = /^[^/?#]+/.exec(text)?.[0] ?? "";
+  return (
+    /:\d+$/.test(host) || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host) || /\.[A-Za-z]{2,}$/.test(host)
+  );
+}
+
 /** The origin a saved login for this address belongs to; null unless it is https. */
 export function loginOrigin(rawUrl: string): string | null {
   try {

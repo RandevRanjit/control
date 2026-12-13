@@ -16,7 +16,7 @@ import {
   PREVIEW_ZOOM_LEVELS,
   type PreviewAdjustInput,
 } from "@control/contracts";
-import { loginOrigin, normalizePreviewUrl } from "@control/shared/preview";
+import { loginOrigin, normalizePreviewUrl, resolveAddressBarInput } from "@control/shared/preview";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
@@ -261,7 +261,7 @@ export function PreviewView({
   const handleSubmitUrl = useCallback(
     async (next: string) => {
       try {
-        const normalized = normalizePreviewUrl(next);
+        const normalized = resolveAddressBarInput(next);
         if (await navigateToResolvedUrl(normalized)) {
           recordVisitForThread(threadRef, normalized);
         }

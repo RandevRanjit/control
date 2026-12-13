@@ -7,6 +7,12 @@ On the site's sign-in page, open the browser's **⋮** menu and choose **Save lo
 add one under **Settings → Integrations → Logins**; use the address of the sign-in page itself, which
 for a university or work account is often not the site you were heading for.
 
+To bring logins over from the Passwords app, export them there (**File → Export All Passwords**),
+then choose **Import** under **Settings → Integrations → Logins**. Tick the ones you want, change an
+address to the sign-in page's own where it differs, import, and delete the exported file: it holds
+every password unencrypted. CONTROL doesn't read the Passwords app live, because the only way in
+would let any program on your Mac read every password too.
+
 CONTROL fills in and sends a login only on the exact `https` address it was saved for, once per page,
 and never in Incognito. Agents use it without asking. They are told when to wait for it, and a code
 sent by text message is still yours to type.

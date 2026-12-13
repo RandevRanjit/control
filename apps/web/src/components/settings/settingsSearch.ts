@@ -738,7 +738,9 @@ export const SETTINGS_SEARCH_ITEMS = [
     id: "saved-logins",
     title: "Logins",
     to: "/settings/integrations",
-    searchTerms: ["password manager username sign in autofill credentials website sso"],
+    searchTerms: [
+      "password manager username sign in autofill credentials website sso import passwords app icloud keychain csv",
+    ],
   },
   {
     id: "browser-default-profile",

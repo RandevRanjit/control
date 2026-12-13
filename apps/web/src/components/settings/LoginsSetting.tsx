@@ -1,6 +1,6 @@
 import type { DesktopSavedLogin } from "@control/contracts";
 import { MoreVertical, Plus as PlusIcon } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { formatRelativeTimeLabel } from "~/timestampFormat";
 import { cn } from "~/lib/utils";
@@ -10,7 +10,9 @@ import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { toastManager } from "../ui/toast";
 import { LoginDialog } from "./LoginDialog";
+import { LoginImportDialog } from "./LoginImportDialog";
 import { loginsBridge } from "./loginsBridge";
+import { readPasswordsExport } from "./passwordsExport";
 import { SettingsRow } from "./settingsLayout";
 import { searchableSetting } from "./settingsSearch";
 
@@ -19,6 +21,8 @@ export function LoginsSetting({ disabled }: { readonly disabled: boolean }) {
   const [logins, setLogins] = useState<readonly DesktopSavedLogin[]>([]);
   const [unreadable, setUnreadable] = useState(false);
   const [editing, setEditing] = useState<DesktopSavedLogin | "new" | null>(null);
+  const [importing, setImporting] = useState<ReturnType<typeof readPasswordsExport>>(null);
+  const exportFile = useRef<HTMLInputElement>(null);
 
   const load = useCallback(() => {
     void loginsBridge?.list().then(
@@ -50,15 +54,46 @@ export function LoginsSetting({ disabled }: { readonly disabled: boolean }) {
       {...searchableSetting("saved-logins")}
       description="Signs in for you and your agents on the site each login is for. Passwords are encrypted with your Keychain."
       control={
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={disabled || !loginsBridge}
-          onClick={() => setEditing("new")}
-        >
-          <PlusIcon />
-          Add
-        </Button>
+        <span className="flex gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={disabled || !loginsBridge}
+            onClick={() => exportFile.current?.click()}
+          >
+            Import
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={disabled || !loginsBridge}
+            onClick={() => setEditing("new")}
+          >
+            <PlusIcon />
+            Add
+          </Button>
+          {/* The Passwords app's File → Export All Passwords. */}
+          <input
+            ref={exportFile}
+            type="file"
+            accept=".csv,text/csv"
+            hidden
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              void file?.text().then((text) => {
+                const logins = readPasswordsExport(text);
+                if (logins === null) {
+                  toastManager.add({
+                    type: "error",
+                    title: "That isn't an export from the Passwords app",
+                    description: "In Passwords, choose File → Export All Passwords.",
+                  });
+                } else setImporting(logins);
+              });
+            }}
+          />
+        </span>
       }
     >
       {unreadable ? (
@@ -116,6 +151,13 @@ export function LoginsSetting({ disabled }: { readonly disabled: boolean }) {
             );
           })}
         </div>
+      ) : null}
+      {importing ? (
+        <LoginImportDialog
+          logins={importing}
+          onClose={() => setImporting(null)}
+          onImported={load}
+        />
       ) : null}
       {editing ? (
         <LoginDialog

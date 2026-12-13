@@ -138,6 +138,46 @@ describe("LoginsSetting", () => {
     expect((document.getElementById("saved-login-password") as HTMLInputElement).value).toBe("new");
   });
 
+  it("imports the logins ticked in a Passwords export, at the address given", async () => {
+    const csv = [
+      "Title,URL,Username,Password,Notes,OTPAuth",
+      "TU Delft,https://brightspace.tudelft.nl/d2l/home,ada@tudelft.nl,Sw0rdfish!,,",
+      "Shop,https://shop.example,ada,other,,",
+    ].join("\n");
+    const file = document.querySelector('input[type="file"]') as HTMLInputElement;
+    await act(async () => {
+      Object.defineProperty(file, "files", {
+        configurable: true,
+        value: [new File([csv], "Passwords.csv", { type: "text/csv" })],
+      });
+      file.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await vi.waitFor(() => expect(named("h2", "Import from Passwords")).toBeTruthy());
+    const tick = (label: string) =>
+      press(
+        [...document.querySelectorAll("label")]
+          .find((element) => element.textContent?.includes(label))
+          ?.querySelector('[role="checkbox"]'),
+      );
+    await tick("TU Delft");
+    await act(async () => {
+      const address = document.querySelector(
+        '[aria-label="Address for TU Delft"]',
+      ) as HTMLInputElement;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        address,
+        "login.tudelft.nl",
+      );
+      address.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await press(named("button", "Import 1"));
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Imported 1 login"));
+    expect(desktop.saved).toEqual([
+      { site: "https://login.tudelft.nl", username: "ada@tudelft.nl", password: "Sw0rdfish!" },
+    ]);
+    expect(document.body.textContent).toContain("delete the exported file");
+  });
+
   it("shows a login the site turned down, and retries or removes it", async () => {
     expect(container.textContent).toContain("Turned down");
     await menuItem("Retry");

@@ -108,6 +108,52 @@ index 74544e0728d5f845351693d8d90596abae42eaea..92bd2f53108ac717f1ef7292fe89aea0
  };
  export type BaseResolvedSharePayload = SharePayload & {
      /**
+diff --git a/plugin/build/ios/xcode/addPbxGroup.js b/plugin/build/ios/xcode/addPbxGroup.js
+index 0867938bdc6df7aeba560cb84dc9c9156c842d95..1cca971a0acaf7b07c8ccf56e233a57ecffba42b 100644
+--- a/plugin/build/ios/xcode/addPbxGroup.js
++++ b/plugin/build/ios/xcode/addPbxGroup.js
+@@ -31,7 +31,8 @@ function addPbxGroup(xcodeProject, targetName, shareExtensionFiles, platformProj
+     targetFiles.push(`${targetName}.entitlements`);
+     targetFiles.push(`Info.plist`);
+     const sharedFiles = Object.values(shareExtensionFiles.sharedFiles ?? []).flat().map((file)=>_path().default.join(sharedFilesPath, file)).map((file)=>_path().default.relative(_path().default.join(platformProjectRoot, targetName, 'shared'), file));
+-    const { uuid: mainGroupUuid } = xcodeProject.addPbxGroup(targetFiles, targetName, targetName);
++    const { uuid: mainGroupUuid, pbxGroup: mainGroup } = xcodeProject.addPbxGroup(targetFiles, targetName, targetName);
++    copyFileReferencesFromOtherGroups(xcodeProject, mainGroup);
+     const { uuid: sharedGroupUuid } = xcodeProject.addPbxGroup(sharedFiles, 'shared', 'shared');
+     if (mainGroupUuid && sharedGroupUuid) {
+         // @ts-expect-error: TODO(@kitten): This used to be untyped, and is failing now
+@@ -47,5 +48,31 @@ function addPbxGroup(xcodeProject, targetName, shareExtensionFiles, platformProj
+         });
+     }
+ }
++// `addPbxGroup` reuses any file reference with the same path, also one in the group of another
++// target, such as the `Info.plist` of `expo-widgets`. Xcode 27 refuses a file reference that is in
++// more than one group. Backport of expo/expo#53206; drop it once the release includes it.
++function copyFileReferencesFromOtherGroups(xcodeProject, pbxGroup) {
++    const { PBXGroup: groups, PBXFileReference: fileReferences } = xcodeProject.hash.project.objects;
++    // Collect the file reference UUIDs of all other groups. The section also has a
++    // `<uuid>_comment` string for each group, so skip the values that are not objects.
++    const fileReferencesInOtherGroups = new Set(Object.values(groups).filter((group)=>group !== pbxGroup && typeof group === 'object').flatMap((group)=>group.children.map(({ value })=>value)));
++    for (const child of pbxGroup.children){
++        const fileReference = fileReferences[child.value];
++        // Keep the file references that no other group uses.
++        if (!fileReference || !fileReferencesInOtherGroups.has(child.value)) {
++            continue;
++        }
++        // Add a copy of the file reference with a new UUID, and make this group use the copy.
++        const uuid = xcodeProject.generateUuid();
++        fileReferences[uuid] = {
++            ...fileReference
++        };
++        const comment = fileReferences[`${child.value}_comment`];
++        if (comment) {
++            fileReferences[`${uuid}_comment`] = comment;
++        }
++        child.value = uuid;
++    }
++}
+ 
+ //# sourceMappingURL=addPbxGroup.js.map
 diff --git a/src/Sharing.types.ts b/src/Sharing.types.ts
 index 18af320420e7c01a8ffbd7fa5347320409f905d8..3a52b70a20efbc588ad5ca974c38c951e5757c97 100644
 --- a/src/Sharing.types.ts

@@ -129,7 +129,7 @@ const make = Effect.gen(function* () {
       // Kept first, so a vault that refuses it leaves the card pending for another try.
       if (input.answer.type === "save" && input.answer.remember !== undefined) {
         yield* vault
-          .save({ ...input.answer.remember, value: input.answer.secret, askEachTime: false })
+          .save({ ...input.answer.remember, value: input.answer.secret })
           .pipe(
             Effect.mapError((cause) => new SecretRequestError({ reason: "vault_failed", cause })),
           );

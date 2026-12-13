@@ -12772,6 +12772,80 @@ describe("ClaudeAdapterV2 local models", () => {
         }),
       ).pipe(Effect.provide(Layer.merge(IdAllocator.layer, NodeServices.layer))),
   );
+  it.effect("a chat's process gets the vault's stand-ins for its project, never values", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const asked: Array<string> = [];
+        const opened: Array<Record<string, string | undefined> | undefined> = [];
+        const adapter = ClaudeAdapterV2.makeClaudeAdapterV2({
+          instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
+          settings: DEFAULT_CLAUDE_SETTINGS,
+          // The server's own environment may hold a real token; the stand-in replaces it.
+          environment: { GH_TOKEN: "ghp_realTokenFromTheShell" },
+          attachmentsDir: yield* fileSystem.makeTempDirectoryScoped({
+            prefix: "control-claude-vault-",
+          }),
+          fileSystem,
+          path: yield* Path.Path,
+          crypto: yield* Crypto.Crypto,
+          idAllocator: yield* IdAllocator.IdAllocatorV2,
+          vault: {
+            standIns: ({ projectId }) =>
+              Effect.sync(() => {
+                asked.push(projectId);
+                return {
+                  secrets: [],
+                  environment: {
+                    GH_TOKEN: "ctrlsec_github_0123456789abcdef01234567",
+                    CONTROL_VAULT_PROXY: "http://127.0.0.1:9",
+                  },
+                };
+              }),
+          },
+          queryRunner: {
+            allocateSessionId: Effect.succeed(LOCAL_NATIVE_SESSION),
+            open: (input) =>
+              Effect.sync(() => opened.push(input.options.env)).pipe(
+                Effect.andThen(Effect.die("enough")),
+              ),
+            forkSession: () => Effect.die("unused"),
+            subagentLaunchToolUseId: () => Effect.succeed(null),
+            assertComplete: Effect.void,
+          },
+        });
+        const threadId = ThreadId.make("thread-claude-vault");
+        const runtime = yield* adapter.openSession({
+          threadId,
+          providerSessionId: ProviderSessionId.make("provider-session-claude-vault"),
+          modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+          runtimePolicy: CLAUDE_TEST_RUNTIME_POLICY,
+        });
+        const providerThread = yield* runtime.ensureThread({
+          threadId,
+          modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+          runtimePolicy: CLAUDE_TEST_RUNTIME_POLICY,
+        });
+        yield* runtime
+          .startTurn(
+            makeClaudeTestTurnInput({
+              threadId,
+              providerThread,
+              now: yield* DateTime.now,
+              attemptId: RunAttemptId.make("attempt-claude-vault"),
+              text: "Hello.",
+              attachments: [],
+              modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+            }),
+          )
+          .pipe(Effect.exit);
+        assert.deepStrictEqual(asked, [`project-${threadId}`]);
+        assert.equal(opened[0]?.GH_TOKEN, "ctrlsec_github_0123456789abcdef01234567");
+        assert.equal(opened[0]?.CONTROL_VAULT_PROXY, "http://127.0.0.1:9");
+      }),
+    ).pipe(Effect.provide(Layer.merge(IdAllocator.layer, NodeServices.layer))),
+  );
+
   // Owner, 22 Oct: a send to a chat on the model is the approval, so it wakes without Settings.
   it.effect("a send approves a wake over 40 GB", () =>
     Effect.scoped(

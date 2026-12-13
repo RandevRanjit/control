@@ -17,7 +17,6 @@ const github: VaultSecretSaveInput = {
   value: VALUE,
   hosts: ["api.github.com", "github.com"],
   envVar: "GH_TOKEN",
-  askEachTime: false,
 };
 
 /** An in-memory secret store, so a test can read exactly what the vault wrote. */
@@ -101,11 +100,10 @@ it.effect("keeps the value when a secret changes without a new one", () =>
     const vault = yield* vaultOver(new Map());
     yield* vault.save(github);
     const { value: _value, ...withoutValue } = github;
-    yield* vault.save({ ...withoutValue, hosts: ["api.github.com"], askEachTime: true });
+    yield* vault.save({ ...withoutValue, hosts: ["api.github.com"] });
 
     const [listed] = yield* vault.list;
     assert.deepEqual(listed?.hosts, ["api.github.com"]);
-    assert.isTrue(listed?.askEachTime);
     const used = yield* vault.use({ name: "github", projectId: ProjectId.make("p") });
     assert.equal(Option.getOrNull(used)?.value, VALUE);
   }).pipe(Effect.scoped),

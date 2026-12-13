@@ -23,6 +23,7 @@ import {
   type OrchestratorMcpDeleteScheduledTaskInput,
   type OrchestratorMcpRequestSecretInput,
   type OrchestratorMcpRequestSecretResult,
+  type OrchestratorMcpSecretListResult,
   type OrchestratorMcpDeleteScheduledTaskResult,
   type OrchestratorMcpListScheduledTasksResult,
   type OrchestratorMcpRuntimeMode,
@@ -115,6 +116,7 @@ import {
   requireThreadScope,
 } from "./McpInvocationContext.ts";
 import * as Metrics from "../observability/Metrics.ts";
+import * as SecretProxy from "../secrets/SecretProxy.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 
 const DEFAULT_WAIT_TIMEOUT_MS = 10 * 60 * 1_000;
@@ -211,6 +213,10 @@ export interface OrchestratorMcpServiceShape {
   readonly listLooseEnds: (
     scope: McpInvocationScope,
   ) => Effect.Effect<OrchestratorMcpLooseEndListResult, OrchestratorMcpFailure>;
+  /** The vault secrets the caller's project may use, with the caller's stand-ins. */
+  readonly listSecrets: (
+    scope: McpInvocationScope,
+  ) => Effect.Effect<OrchestratorMcpSecretListResult, OrchestratorMcpFailure>;
   /** Closes one as done, by the agent, once it can see the thing is done. */
   readonly closeLooseEnd: (
     scope: McpInvocationScope,
@@ -977,6 +983,8 @@ const make = Effect.gen(function* () {
         )
       : Effect.succeed(project.defaultModelSelection);
   const secretRequests = yield* SecretRequests.SecretRequests;
+  // Absent where no vault runs, such as a test server.
+  const secretProxy = yield* Effect.serviceOption(SecretProxy.SecretProxy);
 
   const requireCapability = (scope: McpInvocationScope) =>
     scope.capabilities.has("orchestration")
@@ -2514,6 +2522,22 @@ const make = Effect.gen(function* () {
           .pipe(Effect.mapError(threadManagementFailure));
         return { id };
       }),
+    listSecrets: (scope) =>
+      Effect.gen(function* () {
+        const { scope: threadScope, parent } = yield* loadThreadCaller(scope, "secret_list");
+        if (Option.isNone(secretProxy)) return { secrets: [], environment: {} };
+        const standIns = yield* secretProxy.value
+          .standIns({ threadId: threadScope.thread.threadId, projectId: parent.thread.projectId })
+          .pipe(Effect.mapError((error) => failure("orchestration_error", error.message)));
+        return {
+          secrets: standIns.secrets.map(({ name, hosts, envVar }) => ({
+            name,
+            hosts,
+            ...(envVar === undefined ? {} : { envVar }),
+          })),
+          environment: standIns.environment,
+        };
+      }).pipe(Effect.withSpan("OrchestratorMcpService.listSecrets")),
     listLooseEnds: (scope) =>
       Effect.gen(function* () {
         yield* requireCapability(scope);

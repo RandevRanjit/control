@@ -797,6 +797,25 @@ export const OrchestratorMcpRequestSecretInput = Schema.Struct({
 });
 export type OrchestratorMcpRequestSecretInput = typeof OrchestratorMcpRequestSecretInput.Type;
 
+export const OrchestratorMcpSecretListResult = Schema.Struct({
+  secrets: Schema.Array(
+    Schema.Struct({
+      name: Schema.String,
+      hosts: Schema.Array(Schema.String).annotate({
+        description: "The only sites the real value is sent to.",
+      }),
+      envVar: Schema.optional(Schema.String).annotate({
+        description: "The variable holding its stand-in.",
+      }),
+    }),
+  ),
+  environment: Schema.Record(Schema.String, Schema.String).annotate({
+    description:
+      "Stand-ins and proxy settings. Chats started after a secret was added already have them; otherwise export them.",
+  }),
+});
+export type OrchestratorMcpSecretListResult = typeof OrchestratorMcpSecretListResult.Type;
+
 export const OrchestratorMcpRequestSecretResult = Schema.Union([
   Schema.Struct({
     status: Schema.Literal("saved").annotate({ description: "secretRef holds the value." }),

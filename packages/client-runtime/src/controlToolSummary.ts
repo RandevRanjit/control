@@ -451,6 +451,9 @@ export function summarizeControlToolCalls(
     case "loose-end-list":
       label = phrase("Listed", "list", `loose ends ${times}`);
       break;
+    case "secret-list":
+      label = phrase("Listed", "list", `vault secrets ${times}`);
+      break;
     case "loose-end-close":
       label = phrase("Closed", "close", quantity(selected.length, "loose end"));
       break;

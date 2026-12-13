@@ -10,7 +10,6 @@ import { usePrimaryEnvironmentId } from "../../state/environments";
 import { useEnvironmentQuery } from "../../state/query";
 import { secretsEnvironment } from "../../state/secrets";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { SecretDialog } from "./SecretDialog";
@@ -62,7 +61,6 @@ function SecretsList({ environmentId }: { readonly environmentId: EnvironmentId 
                   {secret.hosts.join(", ")}
                 </span>
               </span>
-              {secret.askEachTime ? <Badge variant="outline">Asks</Badge> : null}
               {secret.lastUsedAt ? (
                 <span className="shrink-0 text-xs text-muted-foreground">
                   Used {formatRelativeTimeLabel(secret.lastUsedAt)}

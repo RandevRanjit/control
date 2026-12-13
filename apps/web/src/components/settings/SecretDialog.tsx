@@ -18,7 +18,6 @@ import {
 } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
-import { Switch } from "../ui/switch";
 
 /**
  * Adds a token to the vault, or changes one. Mount it with a `key` so each opening starts empty.
@@ -44,7 +43,6 @@ export function SecretDialog({
   const [projectIds, setProjectIds] = useState<readonly ProjectId[] | null>(
     secret?.projectIds ?? null,
   );
-  const [askEachTime, setAskEachTime] = useState(secret?.askEachTime ?? false);
   const [saving, setSaving] = useState(false);
   const parsedHosts = parseVaultHosts(hosts);
   const canSave =
@@ -64,7 +62,6 @@ export function SecretDialog({
         hosts: parsedHosts as [string, ...string[]],
         ...(envVar.trim() === "" ? {} : { envVar: envVar.trim().toUpperCase() }),
         ...(projectIds === null ? {} : { projectIds }),
-        askEachTime,
       },
     });
     setSaving(false);
@@ -175,15 +172,6 @@ export function SecretDialog({
                     </label>
                   ))}
             </fieldset>
-            <label className="flex cursor-pointer items-center justify-between gap-3 text-sm">
-              <span>
-                <span className="block font-medium">Ask each time</span>
-                <span className="block text-xs text-muted-foreground">
-                  Every use waits for your yes in the thread.
-                </span>
-              </span>
-              <Switch checked={askEachTime} onCheckedChange={setAskEachTime} />
-            </label>
           </form>
         </DialogPanel>
         <DialogFooter variant="bare">

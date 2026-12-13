@@ -193,7 +193,6 @@ it.effect("a save the owner keeps goes into the vault for the hosts they gave", 
           value: "hf_secret",
           hosts: ["huggingface.co"],
           envVar: "HF_TOKEN",
-          askEachTime: false,
         },
       ]);
       // The thread still gets its one-use ref.

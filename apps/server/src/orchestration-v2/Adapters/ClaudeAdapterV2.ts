@@ -13,6 +13,7 @@ import {
 import { isWorkspaceImagePreviewPath } from "@control/shared/filePreview";
 import { normalizeClaudeTurnTokenUsage } from "../../provider/ClaudeTurnTokenUsage.ts";
 import * as LocalModels from "../../localModels/LocalModels.ts";
+import * as SecretProxy from "../../secrets/SecretProxy.ts";
 import {
   type CanUseTool,
   forkSession as forkClaudeSession,
@@ -1179,6 +1180,7 @@ export const CLAUDE_READ_ONLY_CONTROL_MCP_ALLOWED_TOOLS: ReadonlyArray<string> =
   "mcp__control__lock_read",
   "mcp__control__local_model_list",
   "mcp__control__loose_end_list",
+  "mcp__control__secret_list",
   "mcp__control__html_preview",
   "mcp__control__html_render",
 ];
@@ -3658,6 +3660,8 @@ export interface ClaudeAdapterV2Options {
   };
   /** Wakes and holds the local model a chat runs on (see openQuery). */
   readonly localModels?: Pick<LocalModels.LocalModels["Service"], "hold">;
+  /** Stand-ins for the vault secrets a chat's project may use (see openQuery). */
+  readonly vault?: Pick<SecretProxy.SecretProxy["Service"], "standIns">;
 }
 
 /** Points claude at a local model's llama-server, which serves Anthropic's Messages API. */
@@ -8650,6 +8654,23 @@ export function makeClaudeAdapterV2(
           const shouldResume =
             resumeSessionAt !== undefined || openedWithResume || hasPersistedProviderTurn;
           const toolSearchOverride = yield* resolveToolSearchOverride(turnInput.runtimePolicy.cwd);
+          // A vault that can't be read leaves the chat as it was, with no stand-ins.
+          const vaultEnvironment =
+            adapterOptions.vault === undefined
+              ? {}
+              : yield* adapterOptions.vault
+                  .standIns({
+                    threadId: turnInput.threadId,
+                    projectId: turnInput.appThread.projectId,
+                  })
+                  .pipe(
+                    Effect.map((standIns) => standIns.environment),
+                    Effect.catch((error) =>
+                      Effect.logWarning("Vault stand-ins unavailable", {
+                        error: error.message,
+                      }).pipe(Effect.as({})),
+                    ),
+                  );
           const queryOptions = makeClaudeQueryOptions({
             modelSelection: turnInput.modelSelection,
             catalog,
@@ -8662,6 +8683,7 @@ export function makeClaudeAdapterV2(
             // Marks the chat as CONTROL's, so the lock's terminal hook lets its prompts through.
             environment: {
               ...adapterOptions.environment,
+              ...vaultEnvironment,
               ...(local === null ? {} : localModelEnvironment(local.port)),
               ...mcpOverrides.mcpEnvironment,
               [CONTROL_CHAT_ENV]: "1",
@@ -9769,6 +9791,7 @@ export const createClaudeAdapterV2 = Effect.fn("ClaudeAdapterV2Driver.create")(
     const serverConfig = yield* ServerConfig.ServerConfig;
     const continuationRequests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
     const localModels = yield* Effect.serviceOption(LocalModels.LocalModels);
+    const vault = yield* Effect.serviceOption(SecretProxy.SecretProxy);
     const baseEnvironment = mergeProviderInstanceEnvironment(environment, hostEnvironment);
     const claudeEnvironment = yield* makeClaudeEnvironment(config, baseEnvironment);
     const path = yield* Path.Path;
@@ -9789,6 +9812,7 @@ export const createClaudeAdapterV2 = Effect.fn("ClaudeAdapterV2Driver.create")(
       queryRunner,
       continuationRequests,
       ...(Option.isSome(localModels) ? { localModels: localModels.value } : {}),
+      ...(Option.isSome(vault) ? { vault: vault.value } : {}),
       ...hooks,
     });
   },

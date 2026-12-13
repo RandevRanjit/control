@@ -39,6 +39,7 @@ export type ControlMcpToolSummaryAction =
   | "question-read"
   | "question-respond"
   | "secret-request"
+  | "secret-list"
   | "worktree-handoff"
   | "worktree-list"
   | "worktree-status"
@@ -142,6 +143,7 @@ const CONTROL_MCP_TOOLS: Readonly<Record<string, ControlMcpToolDefinition>> = {
     "schedule-delete",
   ),
   request_secret: tool(["Ask for", "Asking for", "Asked for", "a secret"], "secret-request"),
+  secret_list: tool(["List", "Listing", "Listed", "vault secrets"], "secret-list"),
   create_threads: tool(["Create", "Creating", "Created", "Control threads"], "thread-create"),
   thread_start: tool(["Start", "Starting", "Started", "a Control thread"], "thread-create"),
   thread_list: tool(["List", "Listing", "Listed", "Control threads"], "thread-list"),

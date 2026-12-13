@@ -102,6 +102,8 @@ import * as RemoteOpenTargets from "./environment/RemoteOpenTargets.ts";
 import * as AuthHttp from "./auth/http.ts";
 import * as ReplayMarkers from "./auth/replayMarkers.ts";
 import * as ServerSecretStore from "./auth/ServerSecretStore.ts";
+import * as SecretProxy from "./secrets/SecretProxy.ts";
+import * as SecretVault from "./secrets/SecretVault.ts";
 import * as WebhookRoute from "./scheduledTasks/webhookRoute.ts";
 import * as McpOAuth from "./auth/McpOAuth.ts";
 import * as McpOAuthHttp from "./auth/mcpOAuthHttp.ts";
@@ -469,6 +471,8 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   Layer.provideMerge(ProviderInstanceRegistryHydration.layer),
   // Below the drivers: Claude's model list and chats use the local models (one registry).
   Layer.provideMerge(LocalModels.layer.pipe(Layer.provide(LocalModelMemory.layerMemoryProbe))),
+  // Below the drivers too: Claude's sessions get the vault's stand-ins from the proxy.
+  Layer.provideMerge(SecretProxy.layer.pipe(Layer.provideMerge(SecretVault.layer))),
   Layer.provideMerge(VoiceInput.layer.pipe(Layer.provide(ProcessRunner.layer))),
 );
 

@@ -8,6 +8,7 @@ import {
   OrchestratorMcpDeleteScheduledTaskResult,
   OrchestratorMcpRequestSecretInput,
   OrchestratorMcpRequestSecretResult,
+  OrchestratorMcpSecretListResult,
   OrchestratorMcpFailure,
   OrchestratorMcpListScheduledTasksInput,
   OrchestratorMcpListScheduledTasksResult,
@@ -163,6 +164,19 @@ const RequestSecretTool = Tool.make("request_secret", {
 })
   .annotate(Tool.Title, "Request a secret from the user")
   .annotate(Tool.Destructive, false);
+
+const SecretListTool = Tool.make("secret_list", {
+  description:
+    "List the vault secrets this thread may use. Your tools hold stand-ins, not values: each secret's variable (e.g. `$GH_TOKEN`) has one, and gh, git and Hugging Face go through Control's proxy, which swaps in the real value only on requests to that secret's hosts. Any other HTTP client: send to `$CONTROL_VAULT_PROXY/<host>/<path>` with the stand-in where the token goes. A secret added after this chat started: export the returned `environment` first. A missing one: ask the user to add it in Settings › Integrations › Vault.",
+  success: OrchestratorMcpSecretListResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "List vault secrets")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true);
 
 export const CreateThreadsTool = Tool.make("create_threads", {
   description:
@@ -363,6 +377,7 @@ export const OrchestratorToolkit = Toolkit.make(
   ListScheduledTasksTool,
   DeleteScheduledTaskTool,
   RequestSecretTool,
+  SecretListTool,
   CreateThreadsTool,
   ThreadListTool,
   GroupSiblingsTool,

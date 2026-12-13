@@ -160,7 +160,6 @@ const make = Effect.gen(function* () {
         hosts: input.hosts,
         ...(input.envVar === undefined ? {} : { envVar: input.envVar }),
         ...(input.projectIds === undefined ? {} : { projectIds: input.projectIds }),
-        askEachTime: input.askEachTime,
         updatedAt: yield* now,
         ...(existing?.lastUsedAt === undefined ? {} : { lastUsedAt: existing.lastUsedAt }),
       };

@@ -24,8 +24,6 @@ export const VaultSecret = Schema.Struct({
   envVar: Schema.optionalKey(VaultSecretEnvVar),
   /** Only threads in these projects may use it; every project when absent. */
   projectIds: Schema.optionalKey(Schema.Array(ProjectId)),
-  /** Each use waits for the owner's yes in the thread. */
-  askEachTime: Schema.Boolean,
   updatedAt: IsoDateTime,
   lastUsedAt: Schema.optionalKey(IsoDateTime),
 });
@@ -38,7 +36,6 @@ export const VaultSecretSaveInput = Schema.Struct({
   hosts: Schema.NonEmptyArray(VaultSecretHost),
   envVar: Schema.optionalKey(VaultSecretEnvVar),
   projectIds: Schema.optionalKey(Schema.Array(ProjectId)),
-  askEachTime: Schema.Boolean,
 });
 export type VaultSecretSaveInput = typeof VaultSecretSaveInput.Type;
 

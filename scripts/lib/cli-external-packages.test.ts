@@ -231,6 +231,23 @@ var x = 1;
     assert.strictEqual(result.regionCount, 2);
   });
 
+  // Rolldown 1.2 (Vite+ 1.5) replaced `//#region <path>` with a bare `// <path>`
+  // line where each module starts.
+  it("reads the bare module-id marker newer rolldown emits", () => {
+    const source = `// \\0rolldown/runtime.js
+var a = 1;
+// ../../node_modules/.pnpm/node-addon-api@7.1.1/node_modules/node-addon-api/index.js
+var b = 2;
+// A code comment is not a module marker
+// ../../src/server/main.ts
+var c = 3;
+`;
+    const result = findInlinedExternalPackages(source);
+
+    assert.deepStrictEqual(result.inlined, ["node-addon-api"]);
+    assert.strictEqual(result.regionCount, 3);
+  });
+
   it("flags scoped external packages", () => {
     const result = findInlinedExternalPackages(
       region("../../node_modules/@ff-labs/fff-node/dist/src/index.js"),

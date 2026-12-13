@@ -107,8 +107,10 @@ export function findInlinedExternalPackages(source: string): {
   readonly inlined: ReadonlyArray<string>;
   readonly inlinedPackages: ReadonlyArray<string>;
 } {
-  // Rolldown marks each inlined module with a `//#region <path>` comment.
-  const regionPattern = /\/\/#region\s+(\S+)/g;
+  // Rolldown marks where each inlined module starts: `//#region <path>` before
+  // 1.2, a bare `// <path>` line since. A path has a slash; a code comment
+  // has spaces.
+  const regionPattern = /\/\/#region\s+(\S+)|^\/\/ (\S*\/\S*)$/gm;
   const packagePattern = /node_modules\/((?:@[^/\s]+\/)?[^/\s]+)\//g;
 
   let regionCount = 0;
@@ -116,7 +118,7 @@ export function findInlinedExternalPackages(source: string): {
   const inlinedPackages = new Set<string>();
   for (const region of source.matchAll(regionPattern)) {
     regionCount += 1;
-    const regionPath = region[1] ?? "";
+    const regionPath = region[1] ?? region[2] ?? "";
     for (const candidate of regionPath.matchAll(packagePattern)) {
       const name = candidate[1];
       if (name === undefined || name === ".pnpm") continue;

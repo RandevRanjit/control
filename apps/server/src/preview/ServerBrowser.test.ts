@@ -253,6 +253,7 @@ const dependencies = Layer.mergeAll(
       Effect.acquireRelease(Effect.succeed(`ws://desktop/${key.tabId}`), () =>
         Effect.sync(() => releasedDesktopTabs.push(key.tabId)),
       ),
+    savedLogin: () => Effect.succeedNone,
     pointer: () => Effect.void,
   }),
 ).pipe(

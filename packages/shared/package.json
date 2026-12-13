@@ -251,6 +251,10 @@
       "types": "./src/terminalLabels.ts",
       "import": "./src/terminalLabels.ts"
     },
+    "./loginForm": {
+      "types": "./src/loginForm.ts",
+      "import": "./src/loginForm.ts"
+    },
     "./preview": {
       "types": "./src/preview.ts",
       "import": "./src/preview.ts"
@@ -445,6 +449,7 @@
     "@effect/vitest": "catalog:",
     "@types/mdast": "^4.0.4",
     "@types/node": "catalog:",
+    "jsdom": "^30.0.1",
     "vite-plus": "catalog:"
   }
 }

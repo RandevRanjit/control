@@ -2,7 +2,7 @@ import * as NodeModule from "node:module";
 
 import { describe, expect, it } from "vite-plus/test";
 
-import { loginFormCode, type LoginFormKind, type LoginFormRequest } from "./LoginForm.ts";
+import { loginFormCode, type LoginFormKind, type LoginFormRequest } from "./loginForm.ts";
 
 type PageWindow = Window & typeof globalThis;
 const require = NodeModule.createRequire(import.meta.url);

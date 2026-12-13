@@ -9,7 +9,10 @@ import { expect, it } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
 import * as DesktopBrowserChannel from "./DesktopBrowserChannel.ts";
@@ -25,7 +28,10 @@ const openHeldPipe = (directory: string) =>
   });
 
 /** The channel over the pipe the desktop holds open, and a file its commands go to. */
-const channelOver = (events: ReadonlyArray<Record<string, unknown>>) =>
+const channelOver = (
+  events: ReadonlyArray<Record<string, unknown>>,
+  onPipes?: (pipes: { readonly inbound: number; readonly commandsPath: string }) => void,
+) =>
   Effect.gen(function* () {
     const directory = yield* Effect.acquireRelease(
       Effect.sync(() =>
@@ -35,10 +41,12 @@ const channelOver = (events: ReadonlyArray<Record<string, unknown>>) =>
     );
     const inbound = yield* openHeldPipe(directory);
     NodeFS.writeSync(inbound, events.map((event) => `${JSON.stringify(event)}\n`).join(""));
+    const commandsPath = NodePath.join(directory, "commands.ndjson");
     const control = yield* Effect.acquireRelease(
-      Effect.sync(() => NodeFS.openSync(NodePath.join(directory, "commands.ndjson"), "w")),
+      Effect.sync(() => NodeFS.openSync(commandsPath, "w")),
       (fd) => Effect.sync(() => NodeFS.closeSync(fd)),
     );
+    onPipes?.({ inbound, commandsPath });
     const base = yield* ServerConfig.ServerConfig.pipe(
       Effect.provide(ServerConfig.layerTest(process.cwd(), { prefix: "control-desktop-browser-" })),
     );
@@ -60,7 +68,46 @@ const readAll = (channel: DesktopBrowserChannel.DesktopBrowserChannel["Service"]
     while (!(yield* channel.isAttached(other))) yield* Effect.yieldNow;
   });
 
+/** The first command the channel wrote for the desktop, once it has. */
+const firstCommand = (commandsPath: string) =>
+  Effect.gen(function* () {
+    let text = "";
+    while (text === "") {
+      yield* Effect.yieldNow;
+      text = NodeFS.readFileSync(commandsPath, "utf8");
+    }
+    return JSON.parse(text.split("\n")[0]!) as { type: string; requestId: string; origin: string };
+  });
+
+const SAVED = { username: "owner@example.com", password: "s3cret-pass" };
+
 it.layer(NodeServices.layer)("DesktopBrowserChannel", (it) => {
+  it.effect("asks the desktop for a saved login and reads its answer", () =>
+    Effect.gen(function* () {
+      let pipes = { inbound: -1, commandsPath: "" };
+      const channel = yield* channelOver([], (opened) => (pipes = opened));
+      const answer = yield* channel.savedLogin("https://login.example.com").pipe(Effect.forkScoped);
+      const request = yield* firstCommand(pipes.commandsPath);
+      expect(request).toMatchObject({ type: "login", origin: "https://login.example.com" });
+      NodeFS.writeSync(
+        pipes.inbound,
+        `${JSON.stringify({ type: "login", requestId: request.requestId, login: SAVED })}\n`,
+      );
+      expect(yield* Fiber.join(answer)).toEqual(Option.some(SAVED));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("has no login when the desktop doesn't answer", () =>
+    Effect.gen(function* () {
+      let pipes = { inbound: -1, commandsPath: "" };
+      const channel = yield* channelOver([], (opened) => (pipes = opened));
+      const answer = yield* channel.savedLogin("https://login.example.com").pipe(Effect.forkScoped);
+      yield* firstCommand(pipes.commandsPath);
+      yield* TestClock.adjust("5 seconds");
+      expect(yield* Fiber.join(answer)).toEqual(Option.none());
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("knows a tab is shown until the desktop says otherwise or detaches it", () =>
     Effect.gen(function* () {
       const shown = yield* channelOver([

@@ -3,11 +3,13 @@ import { describe, expect, it } from "@effect/vitest";
 import { DesktopBrowserEvent } from "@control/contracts";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as NodeEvents from "node:events";
 
+import * as LoginVault from "../logins/LoginVault.ts";
 import * as DesktopBrowserHost from "./DesktopBrowserHost.ts";
 
 const decodeEvent = Schema.decodeUnknownSync(Schema.fromJsonString(DesktopBrowserEvent));
@@ -16,6 +18,17 @@ const decodeCdpReply = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Struct({ id: Schema.Number })),
 );
 const key = { threadId: "thread-1", tabId: "tab-1" };
+const SAVED = { username: "owner@example.com", password: "s3cret-pass" };
+/** A vault holding one login, for https://login.example.com. */
+const vault = LoginVault.LoginVault.of({
+  list: Effect.succeed([]),
+  save: () => Effect.succeed("https://login.example.com"),
+  remove: () => Effect.void,
+  credentials: (origin) =>
+    Effect.succeed(origin === "https://login.example.com" ? Option.some(SAVED) : Option.none()),
+  markRefused: () => Effect.void,
+});
+const makeHost = DesktopBrowserHost.make.pipe(Effect.provideService(LoginVault.LoginVault, vault));
 /** Sends a page command whose id the fake debugger records as it receives it. */
 const command = (
   host: DesktopBrowserHost.DesktopBrowserHost["Service"],
@@ -96,9 +109,25 @@ const watchReplies = (host: DesktopBrowserHost.DesktopBrowserHost["Service"]) =>
   });
 
 describe("DesktopBrowserHost", () => {
+  it.effect("answers the server's login requests from the saved logins", () =>
+    Effect.gen(function* () {
+      const host = yield* makeHost;
+      const reader = yield* takeEvents(host, 2).pipe(Effect.forkScoped);
+      yield* Effect.yieldNow;
+      const ask = (requestId: string, origin: string) =>
+        host.handleCommandLine(encodeJson({ type: "login", requestId, origin }));
+      yield* ask("request-1", "https://login.example.com");
+      yield* ask("request-2", "https://other.example.com");
+      expect(yield* Fiber.join(reader)).toEqual([
+        { type: "login", requestId: "request-1", login: SAVED },
+        { type: "login", requestId: "request-2" },
+      ]);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("announces tabs already attached to a backend that starts later", () =>
     Effect.gen(function* () {
-      const host = yield* DesktopBrowserHost.make;
+      const host = yield* makeHost;
       host.attach(key, makeDebuggee().tab);
       // A restarted backend subscribes after the attach and still hears it.
       expect(yield* takeEvents(host, 1)).toEqual([{ type: "attached", ...key }]);
@@ -108,7 +137,7 @@ describe("DesktopBrowserHost", () => {
 
   it.effect("tells each backend which attached tabs the owner can see", () =>
     Effect.gen(function* () {
-      const host = yield* DesktopBrowserHost.make;
+      const host = yield* makeHost;
       const reader = yield* takeEvents(host, 3).pipe(Effect.forkScoped);
       // Wait until the reader has subscribed.
       yield* Effect.yieldNow;
@@ -132,7 +161,7 @@ describe("DesktopBrowserHost", () => {
 
   it.effect("drops replies from a relay the server released", () =>
     Effect.gen(function* () {
-      const host = yield* DesktopBrowserHost.make;
+      const host = yield* makeHost;
       const debuggee = makeDebuggee();
       host.attach(key, debuggee.tab);
       const reader = yield* takeEvents(host, 2).pipe(Effect.forkScoped);
@@ -160,7 +189,7 @@ describe("DesktopBrowserHost", () => {
 
   it.effect("sends a page one screenshot at a time", () =>
     Effect.gen(function* () {
-      const host = yield* DesktopBrowserHost.make;
+      const host = yield* makeHost;
       const debuggee = makeDebuggee();
       host.attach(key, debuggee.tab);
       const replies = yield* watchReplies(host);
@@ -178,7 +207,7 @@ describe("DesktopBrowserHost", () => {
 
   it.effect("stops waiting on a screenshot the page navigated away from", () =>
     Effect.gen(function* () {
-      const host = yield* DesktopBrowserHost.make;
+      const host = yield* makeHost;
       const debuggee = makeDebuggee();
       host.attach(key, debuggee.tab);
       const replies = yield* watchReplies(host);
@@ -202,7 +231,7 @@ describe("DesktopBrowserHost", () => {
 
   it.effect("drops screenshots a released relay left waiting", () =>
     Effect.gen(function* () {
-      const host = yield* DesktopBrowserHost.make;
+      const host = yield* makeHost;
       const debuggee = makeDebuggee();
       host.attach(key, debuggee.tab);
 
@@ -221,7 +250,7 @@ describe("DesktopBrowserHost", () => {
 
   it.effect("saves a server tab's download under its CDP guid where the server asked", () =>
     Effect.gen(function* () {
-      const host = yield* DesktopBrowserHost.make;
+      const host = yield* makeHost;
       const debuggee = makeDebuggee();
       host.attach(key, debuggee.tab);
       const paths: Array<string> = [];

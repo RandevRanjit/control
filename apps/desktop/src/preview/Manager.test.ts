@@ -27,6 +27,7 @@ import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopRendererHistory from "../telemetry/DesktopRendererHistory.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as BrowserSession from "./BrowserSession.ts";
+import * as LoginVault from "../logins/LoginVault.ts";
 import * as DesktopBrowserHost from "./DesktopBrowserHost.ts";
 import * as PreviewManager from "./Manager.ts";
 
@@ -279,7 +280,7 @@ const managerLayer = (platform: NodeJS.Platform = "darwin") =>
         shutdown: Effect.void,
       }),
     ),
-    Layer.provideMerge(DesktopBrowserHost.layer),
+    Layer.provideMerge(DesktopBrowserHost.layer.pipe(Layer.provide(LoginVault.layerTest))),
     Layer.provideMerge(layerBrowserSession),
     Layer.provideMerge(layerEnvironment),
     Layer.provideMerge(layerFileSystem),

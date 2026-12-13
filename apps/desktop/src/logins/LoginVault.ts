@@ -166,3 +166,15 @@ export const make = Effect.gen(function* () {
 });
 
 export const layer = Layer.effect(LoginVault, make);
+
+/** A vault with nothing saved, for tests of the services that read it. */
+export const layerTest = Layer.succeed(
+  LoginVault,
+  LoginVault.of({
+    list: Effect.succeed([]),
+    save: () => Effect.die("layerTest saves nothing"),
+    remove: () => Effect.void,
+    credentials: () => Effect.succeedNone,
+    markRefused: () => Effect.void,
+  }),
+);

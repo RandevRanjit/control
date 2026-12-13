@@ -7,7 +7,11 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import type * as Electron from "electron";
 
-import { loginFormCode, type LoginFormKind, type LoginFormRequest } from "./LoginForm.ts";
+import {
+  loginFormCode,
+  type LoginFormKind,
+  type LoginFormRequest,
+} from "@control/shared/loginForm";
 import * as LoginVault from "./LoginVault.ts";
 
 const LOGIN_WORLD_ID = 1003;

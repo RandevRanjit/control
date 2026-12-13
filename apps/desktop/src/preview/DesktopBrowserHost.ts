@@ -23,6 +23,7 @@ import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
+import * as LoginVault from "../logins/LoginVault.ts";
 import { createCdpRelayConnection, type CdpRelayConnection } from "./CdpRelay.ts";
 import { sendPageCommand } from "./GuestInput.ts";
 
@@ -91,6 +92,7 @@ export class DesktopBrowserHost extends Context.Service<
 >()("@control/desktop/preview/DesktopBrowserHost") {}
 
 export const make = Effect.gen(function* () {
+  const vault = yield* LoginVault.LoginVault;
   const outbox = yield* PubSub.unbounded<DesktopBrowserEventType>();
   const pointers = yield* PubSub.sliding<{
     readonly key: DesktopBrowserTabKey;
@@ -244,6 +246,24 @@ export const make = Effect.gen(function* () {
     Effect.sync(() => {
       const command = decodeCommand(line);
       if (Option.isNone(command)) return;
+      if (command.value.type === "login") {
+        // The server's headless tabs sign in with the same saved logins; the answer only goes
+        // down the fd to the server this app started.
+        const { requestId, origin } = command.value;
+        runFork(
+          vault.credentials(origin).pipe(
+            Effect.orElseSucceed(() => Option.none<{ username: string; password: string }>()),
+            Effect.map((login) =>
+              emit({
+                type: "login",
+                requestId,
+                ...(Option.isSome(login) ? { login: login.value } : {}),
+              }),
+            ),
+          ),
+        );
+        return;
+      }
       const tab = tabs.get(keyOf(command.value));
       if (!tab) return;
       if (command.value.type === "pointer") {

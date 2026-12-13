@@ -16,5 +16,6 @@ If a site asks again straight away, CONTROL takes it that the login was turned d
 same one again.
 
 Passwords are encrypted with a key in your Mac's Keychain and can't be shown again, only replaced.
-Saved logins stay on this Mac: a browser tab that runs while the desktop app's window is closed
-doesn't use them.
+They stay on this Mac. A tab that runs in the background browser, as an agent's does while the
+window is closed, still signs in: the desktop app hands the login to its own server only to fill
+that page. A server running without the desktop app has no saved logins.

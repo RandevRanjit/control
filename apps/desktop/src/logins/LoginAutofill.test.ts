@@ -8,7 +8,7 @@ import * as TestClock from "effect/testing/TestClock";
 import type * as Electron from "electron";
 
 import * as LoginAutofill from "./LoginAutofill.ts";
-import type { LoginFormKind, LoginFormRequest } from "./LoginForm.ts";
+import type { LoginFormKind, LoginFormRequest } from "@control/shared/loginForm";
 import * as LoginVault from "./LoginVault.ts";
 
 const ORIGIN = "https://login.example.com";

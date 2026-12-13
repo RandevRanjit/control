@@ -69,6 +69,7 @@ import { resolveRootCliCommand } from "../cli/invocation.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as PreviewAutomationBroker from "../mcp/PreviewAutomationBroker.ts";
 import * as DesktopBrowserChannel from "./DesktopBrowserChannel.ts";
+import { watchServerLogins } from "./ServerLoginAutofill.ts";
 import * as PreviewManager from "./Manager.ts";
 import * as ServerBrowserPage from "./ServerBrowserPage.ts";
 import * as PreviewBrowser from "./PreviewBrowser.ts";
@@ -754,6 +755,20 @@ const make = Effect.gen(function* () {
     if (!desktop) await prepareContext(context);
     const page = adopted?.page ?? desktop?.page ?? (await context.newPage());
     const cdp = await context.newCDPSession(page);
+    // Headless tabs sign in with the owner's saved logins as the desktop's own tabs do, so an
+    // agent working while the window is closed still gets in. Never Incognito.
+    if (
+      desktop === null &&
+      desktopChannel.available &&
+      snapshot.profileId !== INCOGNITO_BROWSER_PROFILE_ID
+    ) {
+      watchServerLogins({
+        page,
+        cdp,
+        savedLogin: (origin) =>
+          Effect.runPromise(desktopChannel.savedLogin(origin).pipe(Effect.map(Option.getOrNull))),
+      });
+    }
     page.setDefaultTimeout(NAVIGATION_TIMEOUT_MS);
     page.setDefaultNavigationTimeout(NAVIGATION_TIMEOUT_MS);
     const control = new SessionControl(snapshot.automationOwner ?? null, () =>

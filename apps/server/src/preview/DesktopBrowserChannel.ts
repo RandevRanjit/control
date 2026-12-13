@@ -15,6 +15,7 @@ import {
   type DesktopBrowserCommand as DesktopBrowserCommandType,
 } from "@control/contracts";
 import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -44,6 +45,13 @@ export interface DesktopTabKey {
 
 const keyOf = ({ threadId, tabId }: DesktopTabKey) => `${threadId}\u0000${tabId}`;
 
+export interface SavedLogin {
+  readonly username: string;
+  readonly password: string;
+}
+
+const SAVED_LOGIN_TIMEOUT = Duration.seconds(5);
+
 export class DesktopBrowserChannel extends Context.Service<
   DesktopBrowserChannel,
   {
@@ -66,6 +74,12 @@ export class DesktopBrowserChannel extends Context.Service<
      * releases the tab on the desktop and stops the endpoint.
      */
     readonly endpoint: (key: DesktopTabKey) => Effect.Effect<string, never, Scope.Scope>;
+    /**
+     * The owner's saved login for an https origin, from the desktop app's vault, so headless
+     * tabs sign in like desktop ones. None when nothing is saved, the site turned it down, no
+     * desktop app started this server, or it doesn't answer in time.
+     */
+    readonly savedLogin: (origin: string) => Effect.Effect<Option.Option<SavedLogin>>;
     /** Draws the agent's cursor over a tab the desktop renders. */
     readonly pointer: (
       key: DesktopTabKey,
@@ -85,6 +99,8 @@ const make = Effect.gen(function* () {
   /** CDP frames from the desktop, per tab, for the endpoint connected to it. */
   const inbound = new Map<string, Queue.Queue<string>>();
   const writeLock = yield* Semaphore.make(1);
+  /** Login requests waiting for the desktop's answer, by request id. */
+  const loginRequests = new Map<string, Deferred.Deferred<Option.Option<SavedLogin>>>();
 
   if (inputFd === undefined || controlFd === undefined) {
     return DesktopBrowserChannel.of({
@@ -95,6 +111,7 @@ const make = Effect.gen(function* () {
       isShown: () => Effect.succeed(false),
       shownChanges: Stream.empty,
       endpoint: () => Effect.die("No desktop app is attached to this server."),
+      savedLogin: () => Effect.succeedNone,
       pointer: () => Effect.void,
     });
   }
@@ -123,6 +140,12 @@ const make = Effect.gen(function* () {
     Stream.runForEach((decoded) => {
       if (Option.isNone(decoded)) return Effect.void;
       const event = decoded.value;
+      if (event.type === "login") {
+        const request = loginRequests.get(event.requestId);
+        return request
+          ? Deferred.succeed(request, Option.fromNullishOr(event.login)).pipe(Effect.asVoid)
+          : Effect.void;
+      }
       const key = { threadId: event.threadId, tabId: event.tabId };
       const id = keyOf(key);
       switch (event.type) {
@@ -236,6 +259,19 @@ const make = Effect.gen(function* () {
     isShown: (key) => Effect.sync(() => shownTabs.has(keyOf(key))),
     shownChanges: Stream.fromPubSub(shownChanges),
     endpoint,
+    savedLogin: (origin) =>
+      Effect.suspend(() => {
+        const requestId = NodeCrypto.randomUUID();
+        return Effect.gen(function* () {
+          const answer = yield* Deferred.make<Option.Option<SavedLogin>>();
+          loginRequests.set(requestId, answer);
+          yield* command({ type: "login", requestId, origin });
+          return yield* Deferred.await(answer).pipe(
+            Effect.timeoutOption(SAVED_LOGIN_TIMEOUT),
+            Effect.map(Option.flatten),
+          );
+        }).pipe(Effect.ensuring(Effect.sync(() => loginRequests.delete(requestId))));
+      }),
     pointer: (key, pointer) => command({ type: "pointer", ...key, ...pointer }),
   });
 });

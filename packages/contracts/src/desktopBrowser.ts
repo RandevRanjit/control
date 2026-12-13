@@ -27,6 +27,12 @@ export const DesktopBrowserEvent = Schema.Union([
   Schema.Struct({ type: Schema.Literal("shown"), ...TabKey, shown: Schema.Boolean }),
   /** One CDP message from the tab's relay. */
   Schema.Struct({ type: Schema.Literal("cdp"), ...TabKey, message: Schema.String }),
+  /** The answer to a `login` command; no `login` when none is saved or the site turned it down. */
+  Schema.Struct({
+    type: Schema.Literal("login"),
+    requestId: TrimmedNonEmptyString,
+    login: Schema.optional(Schema.Struct({ username: Schema.String, password: Schema.String })),
+  }),
 ]);
 export type DesktopBrowserEvent = typeof DesktopBrowserEvent.Type;
 
@@ -43,6 +49,15 @@ export const DesktopBrowserCommand = Schema.Union([
     phase: Schema.Literals(["move", "click"]),
     x: Schema.Finite,
     y: Schema.Finite,
+  }),
+  /**
+   * Asks for the saved login for an https origin, so the server's own headless tabs sign in
+   * the way desktop tabs do. Answered by a `login` event with the same `requestId`.
+   */
+  Schema.Struct({
+    type: Schema.Literal("login"),
+    requestId: TrimmedNonEmptyString,
+    origin: TrimmedNonEmptyString,
   }),
 ]);
 export type DesktopBrowserCommand = typeof DesktopBrowserCommand.Type;

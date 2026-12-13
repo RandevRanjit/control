@@ -3660,8 +3660,9 @@ export interface ClaudeAdapterV2Options {
   };
   /** Wakes and holds the local model a chat runs on (see openQuery). */
   readonly localModels?: Pick<LocalModels.LocalModels["Service"], "hold">;
-  /** Stand-ins for the vault secrets a chat's project may use (see openQuery). */
-  readonly vault?: Pick<SecretProxy.SecretProxy["Service"], "standIns">;
+  /** Stand-ins for the vault secrets a chat's project may use, and the backstop that blanks their
+   * values out of tool output (see openQuery). */
+  readonly vault?: Pick<SecretProxy.SecretProxy["Service"], "standIns" | "redact">;
 }
 
 /** Points claude at a local model's llama-server, which serves Anthropic's Messages API. */
@@ -7893,10 +7894,18 @@ export function makeClaudeAdapterV2(
           });
         });
 
-        const handleRoutedSdkMessage = Effect.fnUntraced(function* (input: {
+        const handleRoutedSdkMessage = Effect.fnUntraced(function* (routed: {
           readonly query: ClaudeAgentSdkQuerySession;
           readonly message: SDKMessage;
         }) {
+          // Tool results come back in user messages; the chat shows them as the model saw them.
+          const redacted =
+            routed.message.type !== "user" || adapterOptions.vault === undefined
+              ? Option.none<SDKMessage>()
+              : yield* adapterOptions.vault
+                  .redact(routed.message)
+                  .pipe(Effect.orElseSucceed(() => Option.none<SDKMessage>()));
+          const input = Option.isSome(redacted) ? { ...routed, message: redacted.value } : routed;
           // Progress or a notification can be the first frame naming a known
           // subagent's tool_use_id; its held frames must precede the result.
           if (input.message.type !== "system" || input.message.subtype !== "task_started") {
@@ -8219,6 +8228,28 @@ export function makeClaudeAdapterV2(
         });
         const quietHold: HookCallback = (input, _toolUseID, { signal }) =>
           runPromise(quietHoldEffect(input, signal));
+
+        // A vault value an agent still reaches, say in a file it read, is blanked before the
+        // model sees it. A vault that can't be read leaves the output as it was.
+        const redactToolOutput: HookCallback = (input) =>
+          runPromise(
+            input.hook_event_name !== "PostToolUse" || adapterOptions.vault === undefined
+              ? Effect.succeed({})
+              : adapterOptions.vault.redact(input.tool_response).pipe(
+                  Effect.map(
+                    Option.match({
+                      onNone: () => ({}),
+                      onSome: (updatedToolOutput) => ({
+                        hookSpecificOutput: {
+                          hookEventName: "PostToolUse" as const,
+                          updatedToolOutput,
+                        },
+                      }),
+                    }),
+                  ),
+                  Effect.orElseSucceed(() => ({})),
+                ),
+          );
 
         const canUseToolEffect = Effect.fn("ClaudeAdapterV2.canUseTool")(function* (
           toolName: Parameters<CanUseTool>[0],
@@ -8710,6 +8741,9 @@ export function makeClaudeAdapterV2(
                   timeout: QUIET_HOLD_TIMEOUT_SECONDS,
                 },
               ],
+              ...(adapterOptions.vault === undefined
+                ? {}
+                : { PostToolUse: [{ hooks: [redactToolOutput] }] }),
             },
             onUserDialog,
             supportedDialogKinds: ["resume_return"],

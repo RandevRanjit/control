@@ -21,25 +21,35 @@ import { Label } from "../ui/label";
 
 /**
  * Adds a token to the vault, or changes one. Mount it with a `key` so each opening starts empty.
- * A saved value is never shown again; leaving it empty keeps it.
+ * A saved value is never shown again; leaving it empty keeps it. `pasted` fills it in from a
+ * token pasted into the composer, whose Cancel pastes it after all.
  */
 export function SecretDialog({
   environmentId,
   secret,
+  pasted,
   onClose,
   onSaved,
 }: {
   readonly environmentId: EnvironmentId;
   readonly secret?: VaultSecret | undefined;
+  readonly pasted?:
+    | {
+        readonly name: string;
+        readonly value: string;
+        readonly hosts: string;
+        readonly envVar: string;
+      }
+    | undefined;
   readonly onClose: () => void;
-  readonly onSaved: () => void;
+  readonly onSaved: (name: string) => void;
 }) {
   const projects = useProjects().filter((project) => project.environmentId === environmentId);
   const save = useAtomCommand(secretsEnvironment.save, "Save secret");
-  const [name, setName] = useState(secret?.name ?? "");
-  const [value, setValue] = useState("");
-  const [hosts, setHosts] = useState(secret?.hosts.join(", ") ?? "");
-  const [envVar, setEnvVar] = useState(secret?.envVar ?? "");
+  const [name, setName] = useState(secret?.name ?? pasted?.name ?? "");
+  const [value, setValue] = useState(pasted?.value ?? "");
+  const [hosts, setHosts] = useState(secret?.hosts.join(", ") ?? pasted?.hosts ?? "");
+  const [envVar, setEnvVar] = useState(secret?.envVar ?? pasted?.envVar ?? "");
   const [projectIds, setProjectIds] = useState<readonly ProjectId[] | null>(
     secret?.projectIds ?? null,
   );
@@ -66,7 +76,7 @@ export function SecretDialog({
     });
     setSaving(false);
     if (result._tag !== "Success") return;
-    onSaved();
+    onSaved(result.value.name);
     onClose();
   };
 
@@ -80,7 +90,13 @@ export function SecretDialog({
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogPopup className="max-w-md">
         <DialogHeader>
-          <DialogTitle>{secret === undefined ? "Add secret" : `Update ${secret.name}`}</DialogTitle>
+          <DialogTitle>
+            {secret !== undefined
+              ? `Update ${secret.name}`
+              : pasted !== undefined
+                ? "Keep this token in the vault?"
+                : "Add secret"}
+          </DialogTitle>
           <DialogDescription>
             Agents get a stand-in instead of the value. Control swaps the real one in only on
             requests to the hosts below.
@@ -176,7 +192,7 @@ export function SecretDialog({
         </DialogPanel>
         <DialogFooter variant="bare">
           <Button variant="outline" onClick={onClose}>
-            Cancel
+            {pasted === undefined ? "Cancel" : "Paste it"}
           </Button>
           <Button type="submit" form="vault-secret" disabled={!canSave}>
             Save

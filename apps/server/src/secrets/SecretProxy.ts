@@ -22,8 +22,8 @@ import {
 import * as NodeCrypto from "node:crypto";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- the proxy is a plain Node HTTP server.
 import * as NodeHttp from "node:http";
+// @effect-diagnostics-next-line nodeBuiltinImport:off
 import * as NodeHttps from "node:https";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- gh keeps its config under the home dir.
 import * as NodeOS from "node:os";
 
 import * as Context from "effect/Context";
@@ -34,6 +34,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 
 import * as ServerConfig from "../config.ts";
+import { makeRedactor } from "./redact.ts";
 import * as SecretVault from "./SecretVault.ts";
 
 const STAND_IN = /ctrlsec_[a-z0-9-]+_[0-9a-f]{24}/g;
@@ -92,6 +93,8 @@ export class SecretProxy extends Context.Service<
       },
       VaultError
     >;
+    /** Blanks every vault value in a tool's output; none when it held none. */
+    readonly redact: <A>(output: A) => Effect.Effect<Option.Option<A>, VaultError>;
   }
 >()("@control/server/secrets/SecretProxy") {}
 
@@ -321,7 +324,15 @@ export const make = (options: { readonly upstream?: (host: string) => string } =
         return { secrets, environment };
       }).pipe(Effect.withSpan("SecretProxy.standIns"));
 
-    return SecretProxy.of({ port, socketPath, standIns });
+    const redact: SecretProxy["Service"]["redact"] = (output) =>
+      vault.values.pipe(
+        Effect.map((values) => {
+          const redacted = makeRedactor(values)(output);
+          return redacted.changed ? Option.some(redacted.value) : Option.none();
+        }),
+      );
+
+    return SecretProxy.of({ port, socketPath, standIns, redact });
   });
 
 export const layerWith = (options: Parameters<typeof make>[0]) =>

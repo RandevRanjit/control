@@ -85,6 +85,7 @@ import { makeProviderFailure } from "../ProviderFailure.ts";
 import { withInstalledClaudeModels } from "../../provider/ClaudeModelCatalog.ts";
 import { SYNTHETIC_CLAUDE_MODEL_CATALOG } from "../../provider/ClaudeModelCatalog.testFixtures.ts";
 import * as ClaudeAdapterV2 from "./ClaudeAdapterV2.ts";
+import { makeRedactor } from "../../secrets/redact.ts";
 import * as IdAllocator from "../IdAllocator.ts";
 
 // The adapter resolves Claude's settings before a Full access turn; tests never read the
@@ -12772,12 +12773,14 @@ describe("ClaudeAdapterV2 local models", () => {
         }),
       ).pipe(Effect.provide(Layer.merge(IdAllocator.layer, NodeServices.layer))),
   );
-  it.effect("a chat's process gets the vault's stand-ins for its project, never values", () =>
+  it.effect("a chat gets the vault's stand-ins, and its tool output has the values blanked", () =>
     Effect.scoped(
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
         const asked: Array<string> = [];
-        const opened: Array<Record<string, string | undefined> | undefined> = [];
+        const opened: Array<
+          Parameters<ClaudeAdapterV2.ClaudeAgentSdkQueryRunner["Service"]["open"]>[0]["options"]
+        > = [];
         const adapter = ClaudeAdapterV2.makeClaudeAdapterV2({
           instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
           settings: DEFAULT_CLAUDE_SETTINGS,
@@ -12802,11 +12805,18 @@ describe("ClaudeAdapterV2 local models", () => {
                   },
                 };
               }),
+            redact: (output) =>
+              Effect.sync(() => {
+                const redacted = makeRedactor([
+                  { name: "github", value: "ghp_realTokenFromTheShell" },
+                ])(output);
+                return redacted.changed ? Option.some(redacted.value) : Option.none();
+              }),
           },
           queryRunner: {
             allocateSessionId: Effect.succeed(LOCAL_NATIVE_SESSION),
             open: (input) =>
-              Effect.sync(() => opened.push(input.options.env)).pipe(
+              Effect.sync(() => opened.push(input.options)).pipe(
                 Effect.andThen(Effect.die("enough")),
               ),
             forkSession: () => Effect.die("unused"),
@@ -12840,8 +12850,33 @@ describe("ClaudeAdapterV2 local models", () => {
           )
           .pipe(Effect.exit);
         assert.deepStrictEqual(asked, [`project-${threadId}`]);
-        assert.equal(opened[0]?.GH_TOKEN, "ctrlsec_github_0123456789abcdef01234567");
-        assert.equal(opened[0]?.CONTROL_VAULT_PROXY, "http://127.0.0.1:9");
+        assert.equal(opened[0]?.env?.GH_TOKEN, "ctrlsec_github_0123456789abcdef01234567");
+        assert.equal(opened[0]?.env?.CONTROL_VAULT_PROXY, "http://127.0.0.1:9");
+
+        // A tool that still printed the real token: the model gets it blanked.
+        const [redactOutput] = opened[0]?.hooks?.PostToolUse?.[0]?.hooks ?? [];
+        const result = yield* Effect.promise(() =>
+          redactOutput!(
+            {
+              hook_event_name: "PostToolUse",
+              session_id: "s",
+              transcript_path: "/tmp/t",
+              cwd: "/tmp",
+              tool_name: "Bash",
+              tool_input: { command: "cat token" },
+              tool_response: { stdout: "token=ghp_realTokenFromTheShell", stderr: "" },
+              tool_use_id: "tool-1",
+            },
+            "tool-1",
+            { signal: new AbortController().signal },
+          ),
+        );
+        assert.deepStrictEqual(result, {
+          hookSpecificOutput: {
+            hookEventName: "PostToolUse",
+            updatedToolOutput: { stdout: "token=‹secret:github›", stderr: "" },
+          },
+        });
       }),
     ).pipe(Effect.provide(Layer.merge(IdAllocator.layer, NodeServices.layer))),
   );

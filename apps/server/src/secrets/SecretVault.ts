@@ -76,6 +76,11 @@ export class SecretVault extends Context.Service<
     /** Adds a secret, or changes one; a change without a value keeps the old one. */
     readonly save: (input: VaultSecretSaveInput) => Effect.Effect<VaultSecret, VaultError>;
     readonly remove: (name: string) => Effect.Effect<void, VaultError>;
+    /** Every value, for blanking them out of tool output. Never sent to a client or agent. */
+    readonly values: Effect.Effect<
+      ReadonlyArray<{ readonly name: string; readonly value: string }>,
+      VaultError
+    >;
     /**
      * A secret's value for a thread in `projectId`, stamping the use. None when there is no
      * such secret or it isn't for that project.
@@ -195,7 +200,11 @@ const make = Effect.gen(function* () {
       return Option.some({ secret: withoutValue(stamped), value: secret.value });
     }).pipe(lock.withPermits(1), Effect.withSpan("SecretVault.use"));
 
-  return SecretVault.of({ list, save, remove, use });
+  const values: SecretVault["Service"]["values"] = read.pipe(
+    Effect.map((secrets) => secrets.map(({ name, value }) => ({ name, value }))),
+  );
+
+  return SecretVault.of({ list, save, remove, use, values });
 });
 
 export const layer = Layer.effect(SecretVault, make);

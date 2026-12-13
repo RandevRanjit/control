@@ -108,6 +108,9 @@ export function SecretDialog({
             className="grid gap-4"
             onSubmit={(event) => {
               event.preventDefault();
+              // Opened from the composer, this form sits inside the composer's in React's tree;
+              // its submit must not send the message too.
+              event.stopPropagation();
               void submit();
             }}
           >

@@ -29,6 +29,8 @@ export const DesktopBackendBootstrap = Schema.Struct({
   /** Server -> desktop: commands for those tabs. */
   desktopBrowserControlFd: Schema.optionalKey(PositiveInt),
   resourceMonitorPath: Schema.optionalKey(TrimmedNonEmptyString),
+  /** The vault's key, base64; the desktop keeps it encrypted with the Keychain. */
+  vaultKey: Schema.optionalKey(Schema.String),
 });
 
 export type DesktopBackendBootstrap = typeof DesktopBackendBootstrap.Type;

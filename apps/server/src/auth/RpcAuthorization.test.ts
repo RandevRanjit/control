@@ -84,6 +84,16 @@ describe("RPC authorization scopes", () => {
     );
   });
 
+  it("keeps adding, changing and removing a vault secret on the desktop, off paired phones", () => {
+    // A secret's hosts decide where its value is sent; listing shows no value.
+    for (const method of [WS_METHODS.secretsSave, WS_METHODS.secretsRemove]) {
+      const scope = requiredScopeForRpcMethod(method);
+      expect(AuthAdministrativeScopes).toContain(scope);
+      expect(AuthStandardClientScopes).not.toContain(scope);
+    }
+    expect(requiredScopeForRpcMethod(WS_METHODS.secretsList)).toBe(AuthOrchestrationReadScope);
+  });
+
   it("lets any paired client follow dictation's model, and change it with settings access", () => {
     expect(requiredScopeForRpcMethod(WS_METHODS.subscribeVoiceModel)).toBe(
       AuthOrchestrationReadScope,

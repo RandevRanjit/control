@@ -5,6 +5,7 @@ import {
   authScopeRequiredResponse,
   AssetCreateUrlInput,
   AuthAccessReadScope,
+  AuthAccessWriteScope,
   ServerSettingsPatch,
   ProviderInstanceMutation,
   requiredScopesForServerSettingsPatch,
@@ -204,6 +205,9 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.subscribeLock]: AuthOrchestrationReadScope,
   [WS_METHODS.subscribeLocalModels]: AuthOrchestrationReadScope,
   [WS_METHODS.subscribeVoiceModel]: AuthOrchestrationReadScope,
+  [WS_METHODS.secretsList]: AuthOrchestrationReadScope,
+  [WS_METHODS.secretsSave]: AuthAccessWriteScope,
+  [WS_METHODS.secretsRemove]: AuthAccessWriteScope,
 } as const satisfies Readonly<Record<WsRpcMethod, AuthEnvironmentScope>>;
 
 export function requiredScopeForRpcMethod(method: string): AuthEnvironmentScope {

@@ -20,6 +20,7 @@ import * as DesktopServerExposure from "./DesktopServerExposure.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopWslEnvironment from "../wsl/DesktopWslEnvironment.ts";
 import * as DesktopWslServerTree from "../wsl/DesktopWslServerTree.ts";
+import * as ElectronSafeStorage from "../electron/ElectronSafeStorage.ts";
 
 const PersistedServerObservabilitySettingsDocument = Schema.Struct({
   observability: Schema.Struct({
@@ -52,6 +53,15 @@ const layerServerExposure = Layer.succeed(DesktopServerExposure.DesktopServerExp
   getAdvertisedEndpoints: Effect.succeed([]),
 } satisfies DesktopServerExposure.DesktopServerExposure["Service"]);
 
+/** Stands in for the Keychain: "encrypts" by reversing, so a test can see it isn't plaintext. */
+const reverse = (value: string) => [...value].toReversed().join("");
+const layerSafeStorage = Layer.succeed(ElectronSafeStorage.ElectronSafeStorage, {
+  isEncryptionAvailable: Effect.succeed(true),
+  encryptString: (value) => Effect.succeed(new TextEncoder().encode(reverse(value))),
+  decryptString: (value) => Effect.succeed(reverse(new TextDecoder().decode(value))),
+  selectedStorageBackend: Effect.succeedNone,
+});
+
 function layerEnvironment(
   baseDir: string,
   options?: {
@@ -79,6 +89,8 @@ function layerEnvironment(
     resourcesPath: options?.resourcesPath ?? "/missing/resources",
     runningUnderArm64Translation: false,
   }).pipe(
+    // Every harness provides the environment, so the Keychain stand-in rides along.
+    Layer.merge(layerSafeStorage),
     Layer.provide(
       Layer.mergeAll(
         NodeServices.layer,
@@ -275,6 +287,38 @@ describe("DesktopBackendConfiguration", () => {
           yield* configuration.currentBootstrapToken,
           first.bootstrap.desktopBootstrapToken,
         );
+      }),
+    ),
+  );
+
+  it.effect("resolvePrimary hands the server the vault key, kept encrypted across restarts", () =>
+    withHarness(
+      Effect.gen(function* () {
+        const environment = yield* DesktopEnvironment.DesktopEnvironment;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const configuration = yield* DesktopBackendConfiguration.DesktopBackendConfiguration;
+
+        const key = (yield* configuration.resolvePrimary).bootstrap.vaultKey ?? "";
+        assert.equal(Buffer.from(key, "base64").length, 32);
+        assert.equal((yield* configuration.resolvePrimary).bootstrap.vaultKey, key);
+        const onDisk = yield* fileSystem.readFileString(environment.vaultKeyPath);
+        assert.notInclude(onDisk, key);
+        assert.equal((yield* fileSystem.stat(environment.vaultKeyPath)).mode & 0o777, 0o600);
+      }),
+    ),
+  );
+
+  it.effect("resolvePrimary reads back the vault key an earlier run saved", () =>
+    withHarness(
+      Effect.gen(function* () {
+        const environment = yield* DesktopEnvironment.DesktopEnvironment;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const configuration = yield* DesktopBackendConfiguration.DesktopBackendConfiguration;
+        const saved = Buffer.alloc(32, 5).toString("base64");
+        yield* fileSystem.makeDirectory(environment.stateDir, { recursive: true });
+        yield* fileSystem.writeFileString(environment.vaultKeyPath, reverse(saved));
+
+        assert.equal((yield* configuration.resolvePrimary).bootstrap.vaultKey, saved);
       }),
     ),
   );

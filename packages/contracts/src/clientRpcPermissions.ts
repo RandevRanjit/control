@@ -51,6 +51,11 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
 
   [WS_METHODS.voiceModelInstall]: AuthSettingsWriteScope,
   [WS_METHODS.voiceModelRemove]: AuthSettingsWriteScope,
+
+  // A secret's hosts decide where its value is sent, so only the desktop's administrative grant
+  // adds, changes or removes one.
+  [WS_METHODS.secretsSave]: AuthAccessWriteScope,
+  [WS_METHODS.secretsRemove]: AuthAccessWriteScope,
 } as const;
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 

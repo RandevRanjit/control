@@ -112,6 +112,7 @@ import * as ThreadLaunchService from "./orchestration-v2/ThreadLaunchService.ts"
 import * as ThreadMessageIntake from "./orchestration-v2/ThreadMessageIntake.ts";
 import * as ScheduledTasks from "./scheduledTasks/ScheduledTaskService.ts";
 import * as SecretRequests from "./secrets/SecretRequests.ts";
+import * as SecretVault from "./secrets/SecretVault.ts";
 import {
   archivedShellStreamItemFromThreadShell,
   buildActiveShellSnapshot,
@@ -1281,6 +1282,7 @@ const layerWsRpc = (
       const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
       const scheduledTasks = yield* ScheduledTasks.ScheduledTaskService;
       const secretRequests = yield* SecretRequests.SecretRequests;
+      const secretVault = yield* SecretVault.SecretVault;
       const pullRequests = yield* PullRequestService.PullRequestService;
       const pullRequestSync = yield* PullRequestSyncReactor.PullRequestSyncReactor;
       const deviceService = yield* DeviceService.DeviceService;
@@ -2382,6 +2384,9 @@ const layerWsRpc = (
         [WS_METHODS.voiceModelInstall]: () => voice.install,
         [WS_METHODS.voiceModelRemove]: () => voice.remove,
         [WS_METHODS.subscribeVoiceModel]: () => voice.changes,
+        [WS_METHODS.secretsList]: () => secretVault.list,
+        [WS_METHODS.secretsSave]: (input) => secretVault.save(input),
+        [WS_METHODS.secretsRemove]: (input) => secretVault.remove(input.name),
         [WS_METHODS.shellOpenInEditor]: (input) => externalLauncher.launchEditor(input),
         [WS_METHODS.filesystemBrowse]: (input) =>
           workspaceEntries.browse(input).pipe(

@@ -2,6 +2,7 @@ import {
   SECRET_REQUEST_DEFAULT_PLACEHOLDER,
   SECRET_REQUEST_PRIVACY_NOTE,
   secretRequestAnswerInput,
+  type SecretRequestRememberDraft,
   secretRequestDisplay,
   secretRequestFailureMessage,
   type SecretRequestItem,
@@ -15,6 +16,7 @@ import { useRef, useState } from "react";
 import { Pressable, View, type ColorValue } from "react-native";
 
 import { SymbolView, type AppSymbolName } from "../../components/AppSymbol";
+import { ThemedSwitch } from "../../components/ThemedSwitch";
 import { AppText as Text, AppTextInput as TextInput } from "../../components/AppText";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -74,14 +76,18 @@ function PendingSecretRequestForm(props: {
     reportDefect: false,
   });
   const [secret, setSecret] = useState("");
+  const [remember, setRemember] = useState<SecretRequestRememberDraft | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Submit then a tap can both run before a re-render; this guard is synchronous.
   const inFlight = useRef(false);
 
-  const send = async (
-    reply: { readonly type: "save"; readonly secret: string } | { readonly type: "decline" },
-  ) => {
+  const save = { type: "save", secret, remember: remember ?? undefined } as const;
+  const canSave = !submitting && secretRequestAnswerInput(item, save) !== null;
+  const editRemember = (patch: Partial<SecretRequestRememberDraft>) =>
+    setRemember((current) => (current === null ? current : { ...current, ...patch }));
+
+  const send = async (reply: Parameters<typeof secretRequestAnswerInput>[1]) => {
     const input = secretRequestAnswerInput(item, reply);
     if (input === null || inFlight.current) return;
     inFlight.current = true;
@@ -125,7 +131,7 @@ function PendingSecretRequestForm(props: {
         importantForAutofill="no"
         spellCheck={false}
         returnKeyType="done"
-        onSubmitEditing={() => void send({ type: "save", secret })}
+        onSubmitEditing={() => void send(save)}
       />
       {error !== null ? (
         <Text
@@ -136,10 +142,56 @@ function PendingSecretRequestForm(props: {
           {error}
         </Text>
       ) : null}
+      <View className="flex-row items-center justify-between gap-3">
+        <Text className="flex-1 font-sans text-sm text-foreground-muted">
+          Keep it in the vault, so later threads have it
+        </Text>
+        <ThemedSwitch
+          accessibilityLabel="Keep in the vault"
+          value={remember !== null}
+          disabled={submitting}
+          onValueChange={(keep) => setRemember(keep ? { name: "", hosts: "", envVar: "" } : null)}
+        />
+      </View>
+      {remember !== null ? (
+        <View className="gap-2">
+          <TextInput
+            accessibilityLabel="Name"
+            placeholder="Name, such as github"
+            value={remember.name}
+            onChangeText={(name) => editRemember({ name })}
+            editable={!submitting}
+            autoCorrect={false}
+            autoCapitalize="none"
+            spellCheck={false}
+          />
+          <TextInput
+            accessibilityLabel="Hosts"
+            placeholder="Hosts, such as api.github.com"
+            value={remember.hosts}
+            onChangeText={(hosts) => editRemember({ hosts })}
+            editable={!submitting}
+            autoCorrect={false}
+            autoCapitalize="none"
+            keyboardType="url"
+            spellCheck={false}
+          />
+          <TextInput
+            accessibilityLabel="Variable"
+            placeholder="Variable, such as GH_TOKEN"
+            value={remember.envVar}
+            onChangeText={(envVar) => editRemember({ envVar })}
+            editable={!submitting}
+            autoCorrect={false}
+            autoCapitalize="characters"
+            spellCheck={false}
+          />
+        </View>
+      ) : null}
       <RequestActionButton
         label="Save securely"
-        disabled={submitting || secret.trim().length === 0}
-        onPress={() => void send({ type: "save", secret })}
+        disabled={!canSave}
+        onPress={() => void send(save)}
       />
       <View className="flex-row items-center justify-between gap-2">
         <View className="flex-1 flex-row items-center gap-1.5">

@@ -62,6 +62,43 @@ describe("secretRequestAnswerInput", () => {
   });
 });
 
+describe("secretRequestAnswerInput keeping the value in the vault", () => {
+  it("sends the name, hosts and variable as the server checks them", () => {
+    expect(
+      secretRequestAnswerInput(item, {
+        type: "save",
+        secret: "hf_1",
+        remember: {
+          name: " HuggingFace ",
+          hosts: "huggingface.co, HUB.huggingface.co ",
+          envVar: "hf_token",
+        },
+      }),
+    ).toEqual({
+      threadId: item.threadId,
+      turnItemId: item.id,
+      answer: {
+        type: "save",
+        secret: "hf_1",
+        remember: {
+          name: "huggingface",
+          hosts: ["huggingface.co", "hub.huggingface.co"],
+          envVar: "HF_TOKEN",
+        },
+      },
+    });
+  });
+
+  it("refuses to keep a value with no name or no host", () => {
+    for (const remember of [
+      { name: "", hosts: "huggingface.co", envVar: "" },
+      { name: "huggingface", hosts: " , ", envVar: "" },
+    ]) {
+      expect(secretRequestAnswerInput(item, { type: "save", secret: "hf_1", remember })).toBeNull();
+    }
+  });
+});
+
 describe("secretRequestFailureMessage", () => {
   it("passes through server errors but hides anything that could echo the payload", () => {
     expect(

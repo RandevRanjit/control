@@ -6,6 +6,7 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
+import * as Base64 from "effect/encoding/Base64";
 import * as Hex from "effect/encoding/Hex";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -23,6 +24,7 @@ import * as DesktopServerExposure from "./DesktopServerExposure.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopWslEnvironment from "../wsl/DesktopWslEnvironment.ts";
 import * as DesktopWslServerTree from "../wsl/DesktopWslServerTree.ts";
+import * as ElectronSafeStorage from "../electron/ElectronSafeStorage.ts";
 
 export class DesktopBackendObservabilitySettingsReadError extends Schema.TaggedError<DesktopBackendObservabilitySettingsReadError>()(
   "DesktopBackendObservabilitySettingsReadError",
@@ -549,6 +551,7 @@ const resolvePrimaryStartConfig = Effect.fn("desktop.backendConfiguration.resolv
     input: SharedBootstrapInput & {
       readonly resourceMonitorPath: Option.Option<string>;
       readonly cliPath: Option.Option<string>;
+      readonly vaultKey: Option.Option<string>;
     },
   ): Effect.fn.Return<
     DesktopBackendManager.DesktopBackendStartConfig,
@@ -576,6 +579,10 @@ const resolvePrimaryStartConfig = Effect.fn("desktop.backendConfiguration.resolv
       ...Option.match(input.resourceMonitorPath, {
         onNone: () => ({}),
         onSome: (resourceMonitorPath) => ({ resourceMonitorPath }),
+      }),
+      ...Option.match(input.vaultKey, {
+        onNone: () => ({}),
+        onSome: (vaultKey) => ({ vaultKey }),
       }),
       ...buildObservabilityFragment(input.observabilitySettings),
     };
@@ -844,6 +851,35 @@ export const make = Effect.gen(function* () {
   const wslServerTree = yield* DesktopWslServerTree.DesktopWslServerTree;
   const settings = yield* DesktopAppSettings.DesktopAppSettings;
   const crypto = yield* Crypto.Crypto;
+  const safeStorage = yield* ElectronSafeStorage.ElectronSafeStorage;
+  // The server vault's key: made once, kept encrypted with the Keychain, and only ever handed to
+  // the primary backend over its bootstrap fd. Any failure leaves the key file alone and the
+  // server keeps its own key, so a Keychain hiccup never replaces the key the vault needs.
+  const vaultKey = yield* Effect.cached(
+    Effect.gen(function* () {
+      const saved = yield* fileSystem.readFile(environment.vaultKeyPath).pipe(
+        Effect.map(Option.some),
+        Effect.catchIf(
+          (error) => error.reason._tag === "NotFound",
+          () => Effect.succeedNone,
+        ),
+      );
+      if (Option.isSome(saved)) return Option.some(yield* safeStorage.decryptString(saved.value));
+      const key = Base64.encode(yield* crypto.randomBytes(32));
+      yield* fileSystem.makeDirectory(environment.stateDir, { recursive: true });
+      yield* fileSystem.writeFile(environment.vaultKeyPath, yield* safeStorage.encryptString(key), {
+        flag: "wx",
+        mode: 0o600,
+      });
+      return Option.some(key);
+    }).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("The vault key is unavailable; the server keeps its own", cause).pipe(
+          Effect.as(Option.none<string>()),
+        ),
+      ),
+    ),
+  );
   // SynchronizedRef (not a plain Ref) so the read-generate-write is atomic.
   // crypto.randomBytes is a yield point, and resolvePrimary + resolveWsl can
   // resolve concurrently; with a plain Ref both could observe None, generate
@@ -920,7 +956,12 @@ export const make = Effect.gen(function* () {
       Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.provideService(DesktopEnvironment.DesktopEnvironment, environment),
     );
-    return yield* resolvePrimaryStartConfig({ ...shared, resourceMonitorPath, cliPath }).pipe(
+    return yield* resolvePrimaryStartConfig({
+      ...shared,
+      resourceMonitorPath,
+      cliPath,
+      vaultKey: yield* vaultKey,
+    }).pipe(
       Effect.provideService(DesktopEnvironment.DesktopEnvironment, environment),
       Effect.provideService(DesktopServerExposure.DesktopServerExposure, serverExposure),
     );

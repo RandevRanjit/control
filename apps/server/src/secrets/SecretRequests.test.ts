@@ -6,6 +6,7 @@ import {
   type OrchestrationV2ServerCommand,
   ThreadId,
   TurnItemId,
+  type VaultSecretSaveInput,
 } from "@control/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -20,6 +21,7 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as SecretRequests from "./SecretRequests.ts";
+import * as SecretVault from "./SecretVault.ts";
 
 const threadId = ThreadId.make("thread-orchestrator");
 const turnItemId = TurnItemId.make("turn-item:secret-request:1");
@@ -31,6 +33,7 @@ const withService = <A, E>(
     readonly service: SecretRequests.SecretRequests["Service"];
     readonly stored: Map<string, Uint8Array>;
     readonly dispatched: Array<OrchestrationV2ServerCommand>;
+    readonly kept: Array<VaultSecretSaveInput>;
   }) => Effect.Effect<A, E>,
   options: {
     readonly threadId?: ThreadId;
@@ -45,6 +48,7 @@ const withService = <A, E>(
   Effect.gen(function* () {
     const stored = new Map<string, Uint8Array>();
     const dispatched: Array<OrchestrationV2ServerCommand> = [];
+    const kept: Array<VaultSecretSaveInput> = [];
     let secretStatus = "pending";
     let failedRecords = options.failedRecords ?? 0;
     const requestThreadId = options.threadId ?? threadId;
@@ -91,6 +95,13 @@ const withService = <A, E>(
               : Effect.sync(() => void stored.delete(name)),
         }),
       ),
+      Layer.mock(SecretVault.SecretVault)({
+        save: (input) =>
+          Effect.sync(() => {
+            kept.push(input);
+            return { ...input, updatedAt: "2026-12-13T00:00:00.000Z" } as never;
+          }),
+      }),
       Layer.mock(ThreadManagementService.ThreadManagementService)({
         getThreadRecords: () =>
           Effect.succeed({
@@ -129,7 +140,7 @@ const withService = <A, E>(
     );
     return yield* Effect.gen(function* () {
       const service = yield* SecretRequests.SecretRequests;
-      return yield* body({ service, stored, dispatched });
+      return yield* body({ service, stored, dispatched, kept });
     }).pipe(Effect.provide(SecretRequests.layer.pipe(Layer.provide(layerDependencies))));
   });
 
@@ -160,6 +171,33 @@ it.effect("a saved answer becomes a one-use ref, and the thread only learns it w
       assert.isFalse(valuesOf(stored).some((value) => value.includes("ghp_secret")));
       const again = yield* service.consume({ ref, projectId }).pipe(Effect.flip);
       assert.include(again.message, "already used");
+    }),
+  ),
+);
+
+it.effect("a save the owner keeps goes into the vault for the hosts they gave", () =>
+  withService(({ service, kept }) =>
+    Effect.gen(function* () {
+      yield* service.answer({
+        threadId,
+        turnItemId,
+        answer: {
+          type: "save",
+          secret: "hf_secret",
+          remember: { name: "huggingface", hosts: ["huggingface.co"], envVar: "HF_TOKEN" },
+        },
+      });
+      assert.deepEqual(kept, [
+        {
+          name: "huggingface",
+          value: "hf_secret",
+          hosts: ["huggingface.co"],
+          envVar: "HF_TOKEN",
+          askEachTime: false,
+        },
+      ]);
+      // The thread still gets its one-use ref.
+      assert.isTrue(Option.isSome(yield* service.savedRef({ threadId, turnItemId })));
     }),
   ),
 );
@@ -373,7 +411,12 @@ it.effect("drops values nobody used once they expire, and keeps the rest", () =>
     }).pipe(
       Effect.provide(
         SecretRequests.layer.pipe(
-          Layer.provide(Layer.mock(ThreadManagementService.ThreadManagementService)({})),
+          Layer.provide(
+            Layer.merge(
+              Layer.mock(ThreadManagementService.ThreadManagementService)({}),
+              Layer.mock(SecretVault.SecretVault)({}),
+            ),
+          ),
         ),
       ),
       Effect.scoped,

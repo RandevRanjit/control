@@ -75,6 +75,7 @@ import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMoc
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
+import * as SecretVault from "../secrets/SecretVault.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
@@ -675,6 +676,7 @@ describe("orchestrator MCP toolkit", () => {
               SecretRequests.layer.pipe(
                 Layer.provide(layerMemorySecretStore),
                 Layer.provide(layerOrchestration),
+                Layer.provide(Layer.mock(SecretVault.SecretVault)({})),
               ),
             ),
             Layer.provide(NodeServices.layer),

@@ -32,6 +32,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as Metrics from "../observability/Metrics.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import * as SecretVault from "./SecretVault.ts";
 
 const SECRET_REF_PREFIX = "secret-ref:";
 /** Store name for a ref's value; refs are fixed-length hex, so names stay short and safe. */
@@ -90,6 +91,7 @@ const make = Effect.gen(function* () {
   const store = yield* ServerSecretStore.ServerSecretStore;
   const fileSystem = yield* FileSystem.FileSystem;
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
+  const vault = yield* SecretVault.SecretVault;
 
   const salt = Buffer.from(
     yield* store.getOrCreateRandom("secret-request-salt", 32).pipe(Effect.orDie),
@@ -124,6 +126,14 @@ const make = Effect.gen(function* () {
       // not set: a second answer racing this one must not replace the value.
       // A value already there on a card still pending is an earlier save whose
       // record failed and could not be cleaned up; recording it finishes that save.
+      // Kept first, so a vault that refuses it leaves the card pending for another try.
+      if (input.answer.type === "save" && input.answer.remember !== undefined) {
+        yield* vault
+          .save({ ...input.answer.remember, value: input.answer.secret, askEachTime: false })
+          .pipe(
+            Effect.mapError((cause) => new SecretRequestError({ reason: "vault_failed", cause })),
+          );
+      }
       if (input.answer.type === "save") {
         const encoded = yield* encodeStored({
           projectId: records.thread.projectId,

@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import { ThreadId, TrimmedNonEmptyString, TurnItemId } from "./baseSchemas.ts";
+import { VaultSecretEnvVar, VaultSecretHost, VaultSecretName } from "./secretVault.ts";
 
 /**
  * The user's answer to an agent's request for a secret. A saved value is kept
@@ -10,7 +11,18 @@ export const SecretRequestAnswerInput = Schema.Struct({
   threadId: ThreadId,
   turnItemId: TurnItemId,
   answer: Schema.Union([
-    Schema.Struct({ type: Schema.Literal("save"), secret: TrimmedNonEmptyString }),
+    Schema.Struct({
+      type: Schema.Literal("save"),
+      secret: TrimmedNonEmptyString,
+      /** Also keep the value in the vault, so later threads have it without asking. */
+      remember: Schema.optionalKey(
+        Schema.Struct({
+          name: VaultSecretName,
+          hosts: Schema.NonEmptyArray(VaultSecretHost),
+          envVar: Schema.optionalKey(VaultSecretEnvVar),
+        }),
+      ),
+    }),
     Schema.Struct({ type: Schema.Literal("decline") }),
   ]),
 });
@@ -22,6 +34,8 @@ const SECRET_REQUEST_FAILURE_MESSAGES = {
   already_answered: "This secret request was already answered.",
   agent_stopped: "The agent that asked has stopped, so this secret can't be used.",
   store_failed: "Could not store the secret.",
+  vault_failed:
+    "Could not keep it in the vault. A secret with that variable may already exist in Settings › Secrets.",
   record_failed: "Saved the secret, but could not update the request.",
   invalid_ref: "That secretRef is not valid.",
   read_failed: "Could not read the secret.",

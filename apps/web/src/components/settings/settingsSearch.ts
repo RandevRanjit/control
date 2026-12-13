@@ -729,6 +729,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     targetId: "browser",
   },
   {
+    id: "vault-secrets",
+    title: "Secrets",
+    to: "/settings/integrations",
+    searchTerms: ["vault token api key github hugging face credentials env variable"],
+  },
+  {
     id: "saved-logins",
     title: "Logins",
     to: "/settings/integrations",

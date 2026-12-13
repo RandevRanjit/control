@@ -338,6 +338,12 @@ import {
 } from "./localModels.ts";
 import { VoiceError, VoiceModelState } from "./voice.ts";
 import {
+  VaultError,
+  VaultSecret,
+  VaultSecretRemoveInput,
+  VaultSecretSaveInput,
+} from "./secretVault.ts";
+import {
   ClaudeSettingsFileError,
   ClaudeSettingsFilePatch,
   ClaudeSettingsFileView,
@@ -365,6 +371,9 @@ export const WS_METHODS = {
   localModelsSleep: "localModels.sleep",
   voiceModelInstall: "voice.modelInstall",
   voiceModelRemove: "voice.modelRemove",
+  secretsList: "secrets.list",
+  secretsSave: "secrets.save",
+  secretsRemove: "secrets.remove",
   projectsEnsureScratch: "projects.ensureScratch",
   projectsCreateNew: "projects.createNew",
 
@@ -1177,6 +1186,28 @@ const WsVoiceModelRemoveRpc = Rpc.make(WS_METHODS.voiceModelRemove, {
   error: Schema.Union([VoiceError, EnvironmentAuthorizationError]),
 });
 
+// The vault's tokens. Values go in and never come back out; adding or changing one is guarded
+// in CLIENT_GUARDED_RPC_SCOPES, because a secret's hosts decide where its value is sent.
+const VaultRpcError = Schema.Union([VaultError, EnvironmentAuthorizationError]);
+
+const WsSecretsListRpc = Rpc.make(WS_METHODS.secretsList, {
+  payload: Schema.Struct({}),
+  success: Schema.Array(VaultSecret),
+  error: VaultRpcError,
+});
+
+const WsSecretsSaveRpc = Rpc.make(WS_METHODS.secretsSave, {
+  payload: VaultSecretSaveInput,
+  success: VaultSecret,
+  error: VaultRpcError,
+});
+
+const WsSecretsRemoveRpc = Rpc.make(WS_METHODS.secretsRemove, {
+  payload: VaultSecretRemoveInput,
+  success: Schema.Void,
+  error: VaultRpcError,
+});
+
 // Finds or creates the Scratch project rooted at ServerConfig.scratchWorkspaceRoot.
 const WsProjectsEnsureScratchRpc = Rpc.make(WS_METHODS.projectsEnsureScratch, {
   payload: Schema.Struct({}),
@@ -1958,6 +1989,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsLocalModelsSleepRpc,
   WsVoiceModelInstallRpc,
   WsVoiceModelRemoveRpc,
+  WsSecretsListRpc,
+  WsSecretsSaveRpc,
+  WsSecretsRemoveRpc,
   WsShellOpenInEditorRpc,
   WsFilesystemBrowseRpc,
   WsAgentSessionsScanRpc,

@@ -66,14 +66,60 @@ export function secretRequestDisplay(
  */
 export function secretRequestAnswerInput(
   item: Pick<SecretRequestItem, "id" | "threadId">,
-  answer: { readonly type: "save"; readonly secret: string } | { readonly type: "decline" },
+  answer:
+    | {
+        readonly type: "save";
+        readonly secret: string;
+        /** Also keep it in the vault: the fields as typed on the card. */
+        readonly remember?: SecretRequestRememberDraft | undefined;
+      }
+    | { readonly type: "decline" },
 ): SecretRequestAnswerInput | null {
   if (answer.type === "decline") {
     return { threadId: item.threadId, turnItemId: item.id, answer: { type: "decline" } };
   }
   const secret = answer.secret.trim();
   if (secret.length === 0) return null;
-  return { threadId: item.threadId, turnItemId: item.id, answer: { type: "save", secret } };
+  if (answer.remember === undefined) {
+    return { threadId: item.threadId, turnItemId: item.id, answer: { type: "save", secret } };
+  }
+  const name = answer.remember.name.trim().toLowerCase();
+  const [firstHost, ...otherHosts] = parseVaultHosts(answer.remember.hosts);
+  if (name.length === 0 || firstHost === undefined) return null;
+  const envVar = answer.remember.envVar.trim().toUpperCase();
+  return {
+    threadId: item.threadId,
+    turnItemId: item.id,
+    answer: {
+      type: "save",
+      secret,
+      remember: {
+        name,
+        hosts: [firstHost, ...otherHosts],
+        ...(envVar.length === 0 ? {} : { envVar }),
+      },
+    },
+  };
+}
+
+/** The vault fields on a secret card, as typed. */
+export interface SecretRequestRememberDraft {
+  readonly name: string;
+  /** Commas or spaces between hosts. */
+  readonly hosts: string;
+  readonly envVar: string;
+}
+
+/** Hosts as typed: commas or spaces between them, any case. */
+export function parseVaultHosts(text: string): string[] {
+  return [
+    ...new Set(
+      text
+        .toLowerCase()
+        .split(/[\s,]+/u)
+        .filter(Boolean),
+    ),
+  ];
 }
 
 /** Failures whose message is written for the user and never echoes the request payload. */

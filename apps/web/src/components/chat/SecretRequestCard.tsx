@@ -5,6 +5,7 @@ import {
   secretRequestDisplay,
   secretRequestFailureMessage,
   type SecretRequestItem,
+  type SecretRequestRememberDraft,
 } from "@control/client-runtime/secret-request";
 import {
   isAtomCommandInterrupted,
@@ -17,6 +18,7 @@ import { useId, useRef, useState, type FormEvent } from "react";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
+import { Checkbox } from "../ui/checkbox";
 import { Input } from "../ui/input";
 import { WorkLogRow } from "./WorkLog";
 
@@ -69,14 +71,13 @@ function PendingSecretRequestForm(props: {
     reportDefect: false,
   });
   const [secret, setSecret] = useState("");
+  const [remember, setRemember] = useState<SecretRequestRememberDraft | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Enter then a click can both run before a re-render; this guard is synchronous.
   const inFlight = useRef(false);
 
-  const send = async (
-    reply: { readonly type: "save"; readonly secret: string } | { readonly type: "decline" },
-  ) => {
+  const send = async (reply: Parameters<typeof secretRequestAnswerInput>[1]) => {
     const input = secretRequestAnswerInput(item, reply);
     if (input === null || inFlight.current) return;
     inFlight.current = true;
@@ -98,8 +99,14 @@ function PendingSecretRequestForm(props: {
 
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    void send({ type: "save", secret });
+    void send({ type: "save", secret, remember: remember ?? undefined });
   };
+  const canSave =
+    !submitting &&
+    secretRequestAnswerInput(item, { type: "save", secret, remember: remember ?? undefined }) !==
+      null;
+  const editRemember = (patch: Partial<SecretRequestRememberDraft>) =>
+    setRemember((current) => (current === null ? current : { ...current, ...patch }));
 
   // Same hierarchy as a chat card: what is asked, why, the field, then the
   // promise about where the value goes.
@@ -113,7 +120,7 @@ function PendingSecretRequestForm(props: {
       // follows lands here rather than with the composer.
       onPointerDown={(event) => {
         if (!(event.target instanceof HTMLElement)) return;
-        if (event.target.closest("input, button, a")) return;
+        if (event.target.closest("input, button, a, label")) return;
         document.getElementById(inputId)?.focus();
       }}
     >
@@ -147,10 +154,51 @@ function PendingSecretRequestForm(props: {
             onChange={(event) => setSecret(event.currentTarget.value)}
           />
         </div>
-        <Button type="submit" disabled={submitting || secret.trim().length === 0}>
+        <Button type="submit" disabled={!canSave}>
           Save securely
         </Button>
       </div>
+      <label className="flex min-w-0 cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+        <Checkbox
+          checked={remember !== null}
+          disabled={submitting}
+          onCheckedChange={(checked) =>
+            setRemember(checked === true ? { name: "", hosts: "", envVar: "" } : null)
+          }
+        />
+        Keep it in the vault, so later threads have it
+      </label>
+      {remember !== null ? (
+        <div className="grid min-w-0 grid-cols-3 gap-2">
+          <Input
+            aria-label="Name"
+            placeholder="github"
+            autoComplete="off"
+            spellCheck={false}
+            disabled={submitting}
+            value={remember.name}
+            onChange={(event) => editRemember({ name: event.currentTarget.value })}
+          />
+          <Input
+            aria-label="Hosts"
+            placeholder="api.github.com"
+            autoComplete="off"
+            spellCheck={false}
+            disabled={submitting}
+            value={remember.hosts}
+            onChange={(event) => editRemember({ hosts: event.currentTarget.value })}
+          />
+          <Input
+            aria-label="Variable"
+            placeholder="GH_TOKEN"
+            autoComplete="off"
+            spellCheck={false}
+            disabled={submitting}
+            value={remember.envVar}
+            onChange={(event) => editRemember({ envVar: event.currentTarget.value })}
+          />
+        </div>
+      ) : null}
       {error !== null ? (
         <p id={errorId} role="alert" className="text-xs text-destructive">
           {error}

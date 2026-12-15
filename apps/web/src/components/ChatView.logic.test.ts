@@ -2,6 +2,7 @@ import { findRecordedWorktreeSetup, resolveVisibleWorktreeSetup } from "./ChatVi
 import {
   recallCheckoutIsRepo,
   rememberCheckoutIsRepo,
+  resolveResumableRunId,
   threadShellHasStarted,
 } from "./ChatView.logic";
 import { ProviderDriverKind, type ServerProvider } from "@control/contracts";
@@ -2066,5 +2067,56 @@ describe("waitForRevertedMessage", () => {
     await vi.advanceTimersByTimeAsync(50);
     await settled;
     vi.useRealTimers();
+  });
+});
+
+describe("resolveResumableRunId", () => {
+  function stoppedRun(text: string) {
+    const base = makeThreadProjectionFixture();
+    const runId = RunId.make("run-1");
+    const messageId = MessageId.make("message-1");
+    const at = base.updatedAt;
+    return {
+      runId,
+      projection: {
+        ...base,
+        runs: [
+          {
+            id: runId,
+            ordinal: 1,
+            status: "interrupted",
+            userMessageId: messageId,
+            startedAt: at,
+            completedAt: at,
+          },
+        ],
+        messages: [
+          {
+            id: messageId,
+            threadId: base.thread.id,
+            runId,
+            nodeId: null,
+            role: "user",
+            text,
+            attachments: [],
+            streaming: false,
+            createdAt: at,
+            updatedAt: at,
+          },
+        ],
+      } as unknown as ReturnType<typeof makeThreadProjectionFixture>,
+    };
+  }
+
+  it("continues a stopped turn", () => {
+    const { runId, projection } = stoppedRun("Fix the push registration");
+    expect(resolveResumableRunId(projection, null)).toBe(runId);
+  });
+
+  // Compact-first queues the owner's message behind /compact. A stalled compaction
+  // the owner stops has nothing to continue, so Resume sends that message instead.
+  it("leaves a stopped /compact to the held queue", () => {
+    const { projection } = stoppedRun("/compact");
+    expect(resolveResumableRunId(projection, null)).toBeNull();
   });
 });

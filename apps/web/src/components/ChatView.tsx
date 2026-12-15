@@ -18,6 +18,7 @@ import {
   peekHeldThreadTimeline,
   peekRememberedThreadTimeline,
   resolveThreadSwitchTimeline,
+  resolveResumableRunId,
   recallCheckoutIsRepo,
   rememberCheckoutIsRepo,
 } from "./ChatView.logic";
@@ -26,10 +27,6 @@ import { useScratchProject } from "../hooks/useScratchProject";
 import { isScratchProject } from "@control/client-runtime/state/projects";
 import { claimThreadOpen } from "@control/client-runtime/state/thread-search";
 import { visibleThreadPullRequests } from "@control/shared/threadPullRequests";
-import {
-  latestExecutedRun,
-  latestRootProviderFailure,
-} from "@control/shared/orchestrationV2ThreadError";
 import type { UsageLimitSourceSnapshots } from "@control/contracts";
 import {
   collectProviderUsageLimits,
@@ -2154,16 +2151,13 @@ export default function ChatView(props: ChatViewProps) {
     isServerThread &&
     serverProjection?.runs.some((run) => run.status === "queued" && run.queueHeld === true) ===
       true;
-  const resumableRunId = useMemo(() => {
-    if (!isServerThread || serverProjection === null) return null;
-    const run = latestExecutedRun(serverProjection.runs);
-    if (run?.status === "interrupted") return run.id;
-    return run?.status === "failed" &&
-      serverRuntime?.lastErrorClass === "usage_limit" &&
-      latestRootProviderFailure(run, serverProjection.turnItems)?.class === "usage_limit"
-      ? run.id
-      : null;
-  }, [isServerThread, serverProjection, serverRuntime?.lastErrorClass]);
+  const resumableRunId = useMemo(
+    () =>
+      !isServerThread || serverProjection === null
+        ? null
+        : resolveResumableRunId(serverProjection, serverRuntime?.lastErrorClass),
+    [isServerThread, serverProjection, serverRuntime?.lastErrorClass],
+  );
   const parentSubagentThreadId =
     activeThread?.lineage.relationshipToParent === "subagent"
       ? activeThread.lineage.parentThreadId

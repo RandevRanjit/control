@@ -1,6 +1,7 @@
 import * as Option from "effect/Option";
 import type {
   EnvironmentThreadShell,
+  ThreadStructure,
   ThreadStructureVisibleTurnItem,
 } from "@control/client-runtime/state/shell";
 import {
@@ -13,6 +14,7 @@ import {
   ProjectId,
   type MessageId,
   type ModelSelection,
+  type OrchestrationV2ProviderFailureClass,
   type PreviewAnnotationPayload,
   type ProviderInteractionMode,
   ProviderDriverKind,
@@ -35,6 +37,10 @@ import {
   type AtomCommandResult,
 } from "@control/client-runtime/state/runtime";
 import { videoMimeType } from "@control/shared/video";
+import {
+  latestExecutedRun,
+  latestRootProviderFailure,
+} from "@control/shared/orchestrationV2ThreadError";
 import { presentThreadShell } from "@control/client-runtime/state/shell";
 import {
   type ChatMessage,
@@ -374,6 +380,28 @@ export function resetHeldThreadTimeline(): void {
   rememberedThreadTimelines = new Map();
   rememberedThreadTimelineOrder = [];
   lastReadyThreadKey = null;
+}
+
+/**
+ * The run Resume continues with "Continue where you left off.": the latest run
+ * that started, when the owner stopped it or the usage limit did. A stopped
+ * /compact has nothing to continue, so Resume only sends the held queue (the
+ * message compact-first queued behind it).
+ */
+export function resolveResumableRunId(
+  projection: Pick<ThreadStructure, "runs" | "messages" | "turnItems">,
+  lastErrorClass: OrchestrationV2ProviderFailureClass | null | undefined,
+): RunId | null {
+  const run = latestExecutedRun(projection.runs);
+  if (run?.status === "interrupted") {
+    const message = projection.messages.find((candidate) => candidate.id === run.userMessageId);
+    return message?.text.trim() === "/compact" ? null : run.id;
+  }
+  return run?.status === "failed" &&
+    lastErrorClass === "usage_limit" &&
+    latestRootProviderFailure(run, projection.turnItems)?.class === "usage_limit"
+    ? run.id
+    : null;
 }
 
 export function threadKeysShareEnvironment(left: string | null, right: string | null): boolean {

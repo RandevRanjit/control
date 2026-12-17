@@ -23,9 +23,6 @@ const dependencies = [
   ProjectService.ProjectService,
 ];
 
-const REGISTER_EVERY_PR =
-  "Register every PR you open for this thread, each stack layer included, right after creating it.";
-
 /**
  * Either the pull request's URL or its repository and number. Both forms
  * resolve to the same host-level identity, so the agent can pass whichever
@@ -253,7 +250,8 @@ export const ListThreadPullRequestsResult = Schema.Struct({
 export type ListThreadPullRequestsResult = typeof ListThreadPullRequestsResult.Type;
 
 const LinkPullRequestTool = Tool.make("link_pull_request", {
-  description: `${REGISTER_EVERY_PR} Control shows its status beside the thread and settles the thread on merge. Linking twice returns alreadyLinked=true.`,
+  description:
+    "Link a PR you work on to this thread, each stack layer included. `gh pr create` and `glab mr create` link theirs themselves, so this is for any other. Control shows its status beside the thread and settles the thread on merge. Linking twice returns alreadyLinked=true.",
   parameters: PullRequestTargetInput,
   success: LinkPullRequestResult,
   failure: PullRequestToolError,

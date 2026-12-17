@@ -8,11 +8,14 @@ import {
   ScheduleTaskTool,
   ThreadUpdateTool,
 } from "./tools.ts";
+import { ProjectToolkit } from "../project/tools.ts";
 
 describe("orchestrator MCP tool guidance", () => {
   it("directs subagent requests to delegation instead of ordinary threads", () => {
     assert.include(DelegateTaskTool.description ?? "", "Start one child agent");
-    assert.include(DelegateTaskTool.description ?? "", "another provider");
+    // Claude is the only provider, so delegation is for a model or a thread the native tool lacks.
+    assert.notInclude(DelegateTaskTool.description ?? "", "another provider");
+    assert.include(DelegateTaskTool.description ?? "", "a model your native tool lacks");
     assert.include(CreateThreadsTool.description ?? "", "not delegation");
     assert.include(CreateThreadsTool.description ?? "", "use `delegate_task`");
     assert.include(DelegateTaskTool.description ?? "", "waitTimedOut");
@@ -28,6 +31,13 @@ describe("orchestrator MCP tool guidance", () => {
       OrchestratorToolkit.tools.task_cancel.description ?? "",
       "including later runs in its child thread",
     );
+  });
+
+  it("carries the detail Control's routing table leaves out", () => {
+    const launch = ProjectToolkit.tools.thread_launch.description ?? "";
+    assert.include(launch, "stacks on the base's local commits; uncommitted edits are not copied");
+    assert.include(launch, "`create_threads` is the batch form");
+    assert.include(ScheduleTaskTool.description ?? "", "Not for waiting inside a turn");
   });
 
   it("publishes the loose-end line cap and where a close's id comes from", () => {

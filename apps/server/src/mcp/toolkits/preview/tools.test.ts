@@ -76,3 +76,12 @@ it("exports exact object result schemas for preview actions", () => {
     });
   }
 });
+
+it("points reads and clicks away from evaluate, and says what a text wait matches", () => {
+  const evaluate = PreviewToolkit.tools.preview_evaluate.description ?? "";
+  expect(evaluate).toContain("Reads: `preview_snapshot`");
+  expect(evaluate).toContain("Clicks and typing: `preview_act`");
+  const waitFor = PreviewToolkit.tools.preview_wait_for.description ?? "";
+  expect(waitFor).toContain("case-sensitive substring of the page's own visible text");
+  expect(waitFor).toContain("wait on a `locator`");
+});

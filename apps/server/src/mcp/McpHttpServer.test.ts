@@ -538,7 +538,11 @@ it.effect(
       const linkTool = server.tools.find(({ tool }) => tool.name === "link_pull_request");
       expect(linkTool?.tool.annotations?.idempotentHint).toBe(true);
       expect(linkTool?.tool.annotations?.openWorldHint).toBe(false);
-      expect(linkTool?.tool.description).toContain("Register every PR you open");
+      // `gh pr create` links its own PR (PullRequestSyncReactor), so this is for the others.
+      expect(linkTool?.tool.description).toContain(
+        "`gh pr create` and `glab mr create` link theirs themselves",
+      );
+      expect(linkTool?.tool.description).not.toContain("Register every PR");
 
       const denied = yield* server
         .callTool({ name: "list_thread_pull_requests", arguments: {} })

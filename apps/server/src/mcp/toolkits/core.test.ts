@@ -60,6 +60,8 @@ const declaredFailure = (result: McpSchema.CallToolResult) => {
 };
 import { PullRequestsToolkit } from "./pullRequests/tools.ts";
 import { HtmlToolkit } from "./html/tools.ts";
+import { LocalModelsToolkit } from "./localModels/tools.ts";
+import { advertisedJsonSchema } from "../advertisedJsonSchema.ts";
 import {
   resolveControlMcpToolDefinition,
   resolveControlMcpToolPresentation,
@@ -114,6 +116,34 @@ it("publishes unique tool names with reference-free object-root inputs", () => {
   expect(names.has("thread_start")).toBe(false);
   // Agents read CONTROL's lock but never set it (design/hybrid/HANDOFF.md §16).
   expect([...names].filter((name) => name.includes("lock"))).toEqual(["lock_read"]);
+});
+
+it("keeps the whole catalogue under 58,000 characters, were every tool loaded", () => {
+  const advertised = [
+    OrchestratorToolkit,
+    PreviewToolkit,
+    WorktreeToolkit,
+    ThreadToolkit,
+    AttachmentToolkit,
+    ProjectToolkit,
+    EnvironmentToolkit,
+    PreviewControlsToolkit,
+    DeviceToolkit,
+    PullRequestsToolkit,
+    HtmlToolkit,
+    LocalModelsToolkit,
+  ]
+    .flatMap((toolkit) => Object.values(toolkit.tools))
+    .map((tool) =>
+      JSON.stringify({
+        name: `mcp__control__${tool.name}`,
+        description: Tool.getDescription(tool),
+        input_schema: advertisedJsonSchema(tool),
+      }),
+    );
+  expect(advertised.length).toBe(75);
+  // 57,092 before the routing table moved its detail here.
+  expect(advertised.join("").length).toBeLessThan(58_000);
 });
 
 /** A description anywhere on a field's schema, as written in its contract. */

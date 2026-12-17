@@ -186,7 +186,7 @@ export const PreviewEvaluateResult = Schema.Struct({
 const PreviewEvaluateTool = browserTool(
   Tool.make("preview_evaluate", {
     description:
-      "Run JavaScript in the chosen tab. It can change page state. Returns `{value}`, up to 64 KB.",
+      "Run JavaScript in the chosen tab. It can change page state. Returns `{value}`, up to 64 KB. Reads: `preview_snapshot`. Clicks and typing: `preview_act`. This is for what they cannot do.",
     parameters: PreviewAutomationEvaluateInput,
     success: PreviewEvaluateResult,
     failure: PreviewToolFailure,
@@ -197,7 +197,7 @@ const PreviewEvaluateTool = browserTool(
 const PreviewWaitForTool = readonlyBrowserTool(
   Tool.make("preview_wait_for", {
     description:
-      "Wait until all given locator, selector, text and URL conditions match in the chosen tab.",
+      "Wait until all given locator, selector, text and URL conditions match in the chosen tab. `text` is a case-sensitive substring of the page's own visible text; text inside a shadow root or a frame may not count, so wait on a `locator` there.",
     parameters: PreviewAutomationWaitForInput,
     success: PreviewActionResult,
     failure: PreviewToolFailure,

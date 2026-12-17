@@ -91,6 +91,47 @@ Capability discovery still reports other registered provider instances, but
 marks them unavailable for orchestration when no adapter resolves. This keeps
 provider selection model-visible without allowing a request that cannot run.
 
+## What Agents Are Told
+
+A rule about Control's tools has one home out of three, and is written once.
+
+- **The routing table**, `CONTROL_ORCHESTRATION_INSTRUCTIONS` in
+  `apps/server/src/provider/ControlOrchestrationInstructions.ts`: which tool
+  does which job, one line a job. The MCP server sends it as its `instructions`
+  (`layerMcpTransport` in `McpHttpServer.ts`), so every client that holds the
+  tools reads it, a terminal `claude` and a subagent included.
+- **A tool's description**: how that one tool behaves. A detail that matters
+  only once the tool is chosen goes here, not in the table.
+- **The user's own `~/.claude/CLAUDE.md`**: their choice between tools Control
+  does not own. The repo repeats none of it.
+
+The system prompt append carries only `<runtime_info>` (`RuntimeInstructions.ts`).
+A system prompt reaches the main session and no subagent, which is why the table
+left it.
+
+Claude Code defers MCP tools: an agent sees their names and pays a `ToolSearch`
+round to load a schema. Two `_meta` keys on the advertised tools change that
+(`advertisedToolMeta` in `McpHttpServer.ts`):
+
+- `anthropic/alwaysLoad` on the four tools an agent calls without being asked,
+  `loose_end_add`, `loose_end_close`, `loose_end_list` and `output_add`. Every
+  session carries their schemas on every turn, so a tool joins the list only if
+  agents call it unprompted.
+- `anthropic/searchHint: "browser"` on the `preview_*` tools, because agents
+  search for "browser" and the names say "preview".
+
+Traps:
+
+- A subagent's first request carries the always-loaded tools but not the MCP
+  instructions; those arrive with its second request (claude 2.1.347). A rule a
+  subagent needs before its first tool call belongs in a tool description.
+- The table names tools by hand. `ControlOrchestrationInstructions.test.ts`
+  fails when it names one the server does not register, and holds it to 2,000
+  characters.
+- `toolkits/core.test.ts` holds the four always-loaded tools and the size of the
+  whole catalogue; `McpHttpServer.test.ts` reads the table back from a real
+  `initialize`.
+
 ## Tool Surface
 
 The server exposes eleven orchestration tools.
@@ -180,6 +221,7 @@ type DelegateTaskResult = {
   latestTerminalSummary: string | null;
   latestTerminalResultContextTransferId: string | null;
   waitTimedOut: boolean;
+  waitingOnUser?: { kind: "approval" | "question"; prompt: string | null };
 };
 ```
 
@@ -193,6 +235,11 @@ finishes. Its published `summary` and result transfer then remain stable across
 later follow-ups. `hasPendingChildRuns` reports later queued or executing turns;
 `latestTerminal*` exposes later executed, non-monitor results without replacing
 the published task result.
+
+`waitingOnUser` is present while the child is stopped on the user: an approval,
+or a question, which includes a secret it asked for. It is read from the child's
+own `pendingRuntimeRequest`, the state its row shows, so the parent and the user
+see the same thing. `workState` stays `working`; nothing wakes the parent.
 
 ### `task_cancel`
 

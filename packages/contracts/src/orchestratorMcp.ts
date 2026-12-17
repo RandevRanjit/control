@@ -231,6 +231,15 @@ export const OrchestratorMcpDelegateTaskResult = Schema.Struct({
     description:
       "True only on that mode=wait call when timeoutMs elapsed. The timeout does not cancel the child. Later task_status reads return false and use status for liveness.",
   }),
+  waitingOnUser: Schema.optional(
+    Schema.Struct({
+      kind: Schema.Literals(["approval", "question"]),
+      prompt: Schema.NullOr(Schema.String),
+    }),
+  ).annotate({
+    description:
+      "Present while the child is stopped on the user, for an approval or an answer only they can give. The child does not move until they do.",
+  }),
 });
 export type OrchestratorMcpDelegateTaskResult = typeof OrchestratorMcpDelegateTaskResult.Type;
 

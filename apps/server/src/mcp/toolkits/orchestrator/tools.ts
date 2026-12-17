@@ -90,7 +90,7 @@ export const DelegateTaskTool = Tool.make("delegate_task", {
 
 const TaskStatusTool = Tool.make("task_status", {
   description:
-    "Needs a Control thread. Read one delegated task you started. `workState`: working, waiting_for_children or result_available; a finished turn with live child work is not done. `summary` is the final result, errors included. `hasPendingChildRuns`: later turns in its child thread, which `task_cancel` also stops. Reading a finished result marks it delivered.",
+    "Needs a Control thread. Read one delegated task you started. `workState`: working, waiting_for_children or result_available; a finished turn with live child work is not done. `summary` is the final result, errors included. `hasPendingChildRuns`: later turns in its child thread, which `task_cancel` also stops. `waitingOnUser`: present while the child is stopped on an approval or a question; it stays there until the user answers, so tell them. Reading a finished result marks it delivered.",
   parameters: OrchestratorMcpTaskStatusInput,
   success: OrchestratorMcpDelegateTaskResult,
   failure: OrchestratorMcpFailure,

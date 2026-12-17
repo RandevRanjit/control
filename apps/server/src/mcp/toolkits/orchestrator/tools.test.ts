@@ -40,6 +40,12 @@ describe("orchestrator MCP tool guidance", () => {
     assert.include(ScheduleTaskTool.description ?? "", "Not for waiting inside a turn");
   });
 
+  it("says a child stopped on the user stays there until they answer", () => {
+    const status = OrchestratorToolkit.tools.task_status.description ?? "";
+    assert.include(status, "`waitingOnUser`");
+    assert.include(status, "until the user answers");
+  });
+
   it("publishes the loose-end line cap and where a close's id comes from", () => {
     const property = (tool: Tool.Any, key: string) =>
       (

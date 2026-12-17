@@ -1331,6 +1331,40 @@ const make = Effect.gen(function* () {
       ? crypto.randomUUIDv4.pipe(Effect.orDie)
       : Effect.succeed(clientRequestId);
 
+  /**
+   * What a delegated child is stopped on the user for, by the rule its own row
+   * uses (`pendingRuntimeRequest`), so the parent reads what the user sees.
+   */
+  const childWaitingOnUser = (childThreadId: ThreadId) =>
+    Effect.gen(function* () {
+      const shell = yield* threadManagement
+        .getThreadShell(childThreadId)
+        .pipe(Effect.mapError(threadManagementFailure));
+      const pending = shell?.pendingRuntimeRequest ?? null;
+      if (pending === null || pending.kind === "auth_refresh") return null;
+      const { turnItems } = yield* threadManagement
+        .getThreadRecords(childThreadId, ["turnItems"], {
+          turnItemTypes: ["approval_request", "user_input_request", "secret_request"],
+        })
+        .pipe(Effect.mapError(threadManagementFailure));
+      const prompt = turnItems
+        .map((item) =>
+          item.type === "approval_request" && item.requestId === pending.id
+            ? (item.prompt ?? null)
+            : item.type === "user_input_request" && item.requestId === pending.id
+              ? (item.questions[0]?.question ?? null)
+              : // A secret request has no runtime request; its card's id stands in.
+                item.type === "secret_request" && String(item.id) === String(pending.id)
+                ? item.label
+                : null,
+        )
+        .find((text) => text !== null);
+      return {
+        kind: pending.kind === "user_input" ? ("question" as const) : ("approval" as const),
+        prompt: prompt ?? null,
+      };
+    });
+
   const readTask = (
     scope: McpThreadInvocationScope,
     taskId: NodeId,
@@ -1428,6 +1462,7 @@ const make = Effect.gen(function* () {
             null);
       const resultTransfer = resultTransfers[0] ?? null;
       const terminalStatus = terminalRun === undefined ? null : taskStatusForRun(terminalRun);
+      const waitingOnUser = yield* childWaitingOnUser(task.childThreadId);
       const response = {
         taskId: task.id,
         childThreadId: task.childThreadId,
@@ -1450,6 +1485,7 @@ const make = Effect.gen(function* () {
           : null,
         latestTerminalResultContextTransferId: resultTransferForRun(terminalRun)?.id ?? null,
         waitTimedOut,
+        ...(waitingOnUser === null ? {} : { waitingOnUser }),
       } satisfies OrchestratorMcpDelegateTaskResult;
       if (
         acknowledgeTerminal &&

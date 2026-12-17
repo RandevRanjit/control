@@ -11,6 +11,7 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   RunId,
+  RuntimeRequestId,
   ThreadId,
   type OrchestrationV2ThreadProjection,
   type ServerProvider,
@@ -163,6 +164,7 @@ describe("OrchestratorMcpService", () => {
       const layerDependencies = Layer.mergeAll(
         NodeServices.layer,
         Layer.mock(ThreadManagementService.ThreadManagementService)({
+          getThreadShell: () => Effect.succeed(null),
           getThreadRecords: (threadId) =>
             Effect.succeed(
               threadId === parentThreadId
@@ -280,6 +282,7 @@ describe("OrchestratorMcpService", () => {
       const layerDependencies = Layer.mergeAll(
         NodeServices.layer,
         Layer.mock(ThreadManagementService.ThreadManagementService)({
+          getThreadShell: () => Effect.succeed(null),
           getThreadRecords: (threadId) =>
             Effect.succeed(threadId === parentThreadId ? parentProjection : childProjection),
           delegatedTaskResultPending: () =>
@@ -325,6 +328,134 @@ describe("OrchestratorMcpService", () => {
         const settled = yield* service.taskStatus(scope, taskId);
         assert.equal(settled.status, "cancelled");
         assert.equal(yield* Ref.get(dispatched), 1);
+      }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(layerDependencies))));
+    }),
+  );
+
+  it.effect("tells the parent what its child is stopped on the user for", () =>
+    Effect.gen(function* () {
+      const parentThreadId = ThreadId.make("thread:mcp-blocked-parent");
+      const childThreadId = ThreadId.make("thread:mcp-blocked-child");
+      const taskId = NodeId.make("node:mcp-blocked-task");
+      const createdAt = DateTime.makeUnsafe("2026-12-17T10:00:00Z");
+      const parentProjection = {
+        thread: { id: parentThreadId },
+        runs: [],
+        contextTransfers: [],
+        subagents: [
+          {
+            id: taskId,
+            threadId: parentThreadId,
+            origin: "app_owned",
+            childThreadId,
+            driver: "claudeAgent",
+            model: "claude-sonnet-4-6",
+            status: "running",
+            result: null,
+            completionDelivery: { state: "pending" },
+          },
+        ],
+      } as unknown as OrchestrationV2ThreadProjection;
+      const childTurnItems = [
+        {
+          id: "turn-item:approval",
+          type: "approval_request",
+          requestId: "request:approval",
+          prompt: "Takes focus from your screen: open -g https://example.com",
+        },
+        {
+          id: "turn-item:question",
+          type: "user_input_request",
+          requestId: "request:question",
+          questions: [{ id: "branch", header: "Branch", question: "Which branch?", options: [] }],
+        },
+        { id: "turn-item:secret", type: "secret_request", label: "GitHub token" },
+        { id: "turn-item:reply", type: "assistant_message", text: "Working on it." },
+      ];
+      let pendingRuntimeRequest: OrchestrationV2ThreadShell["pendingRuntimeRequest"] = null;
+      const pending = (id: string, kind: "command" | "user_input" | "auth_refresh") => {
+        pendingRuntimeRequest = { id: RuntimeRequestId.make(id), kind, createdAt };
+      };
+      const layerDependencies = Layer.mergeAll(
+        NodeServices.layer,
+        Layer.mock(ThreadManagementService.ThreadManagementService)({
+          // Like the store, a read returns only the item types it asked for.
+          getThreadRecords: (threadId, _fields, filter) =>
+            Effect.succeed(
+              threadId === parentThreadId
+                ? parentProjection
+                : ({
+                    thread: { id: childThreadId },
+                    runs: [
+                      { id: RunId.make("run:mcp-blocked-child"), ordinal: 1, status: "running" },
+                    ],
+                    contextTransfers: [],
+                    messages: [],
+                    subagents: [],
+                    providerThreads: [],
+                    turnItems: childTurnItems.filter(
+                      (item) => filter?.turnItemTypes?.some((type) => type === item.type) ?? true,
+                    ),
+                  } as unknown as OrchestrationV2ThreadProjection),
+            ),
+          getThreadShell: (threadId) =>
+            Effect.succeed({
+              ...liveThreadShell(threadId),
+              pendingRuntimeRequest: threadId === childThreadId ? pendingRuntimeRequest : null,
+            }),
+        }),
+        Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
+        Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({
+          list: () => Effect.succeed([]),
+        }),
+        Layer.mock(ProjectService.ProjectService)({}),
+        Layer.mock(SecretRequests.SecretRequests)({}),
+        Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+      );
+      const scope: McpInvocationScope = {
+        environmentId: EnvironmentId.make("environment:mcp-blocked"),
+        requestNamespace: "provider-session:mcp-blocked",
+        thread: {
+          threadId: parentThreadId,
+          providerSessionId: "provider-session:mcp-blocked",
+          providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+        },
+        client: undefined,
+        capabilities: new Set(["orchestration"]),
+        issuedAt: 1,
+      };
+
+      yield* Effect.gen(function* () {
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        const working = yield* service.taskStatus(scope, taskId);
+        assert.equal(working.workState, "working");
+        assert.notProperty(working, "waitingOnUser");
+
+        pending("request:approval", "command");
+        const held = yield* service.taskStatus(scope, taskId);
+        // Still the child's turn: only the user can move it on.
+        assert.equal(held.workState, "working");
+        assert.deepEqual(held.waitingOnUser, {
+          kind: "approval",
+          prompt: "Takes focus from your screen: open -g https://example.com",
+        });
+
+        pending("request:question", "user_input");
+        assert.deepEqual((yield* service.taskStatus(scope, taskId)).waitingOnUser, {
+          kind: "question",
+          prompt: "Which branch?",
+        });
+
+        // A secret the child asked for shows on its row as a question (threadShellFromProjection).
+        pending("turn-item:secret", "user_input");
+        assert.deepEqual((yield* service.taskStatus(scope, taskId)).waitingOnUser, {
+          kind: "question",
+          prompt: "GitHub token",
+        });
+
+        // Not the user's to answer in the chat, so the row shows neither state.
+        pending("request:sign-in", "auth_refresh");
+        assert.notProperty(yield* service.taskStatus(scope, taskId), "waitingOnUser");
       }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(layerDependencies))));
     }),
   );
@@ -1102,6 +1233,7 @@ describe("OrchestratorMcpService provider resolution", () => {
         const layerDependencies = Layer.mergeAll(
           NodeServices.layer,
           Layer.mock(ThreadManagementService.ThreadManagementService)({
+            getThreadShell: () => Effect.succeed(null),
             getThreadRecords: (threadId) =>
               Effect.succeed(
                 threadId === parentThreadId
@@ -1198,6 +1330,7 @@ describe("OrchestratorMcpService provider resolution", () => {
       const layerDependencies = Layer.mergeAll(
         NodeServices.layer,
         Layer.mock(ThreadManagementService.ThreadManagementService)({
+          getThreadShell: () => Effect.succeed(null),
           getThreadRecords: (threadId) =>
             Effect.succeed(
               threadId === parentThreadId
@@ -1370,6 +1503,7 @@ describe("OrchestratorMcpService provider resolution", () => {
       const layerDependencies = Layer.mergeAll(
         NodeServices.layer,
         Layer.mock(ThreadManagementService.ThreadManagementService)({
+          getThreadShell: () => Effect.succeed(null),
           getThreadRecords: (threadId) =>
             Effect.succeed(
               threadId === parentThreadId ? parentProjection([task]) : childProjection,
@@ -1515,6 +1649,7 @@ describe("OrchestratorMcpService provider resolution", () => {
           const layerDependencies = Layer.mergeAll(
             NodeServices.layer,
             Layer.mock(ThreadManagementService.ThreadManagementService)({
+              getThreadShell: () => Effect.succeed(null),
               getThreadRecords: (threadId) =>
                 Effect.succeed(
                   threadId === parentThreadId

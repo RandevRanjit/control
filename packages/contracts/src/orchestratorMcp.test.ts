@@ -29,6 +29,38 @@ describe("orchestrator MCP contracts", () => {
     ).toBe("worktree");
     expect(() => decodeDelegateTaskInput({ task: "Review changes", isolation: "copy" })).toThrow();
   });
+  it("reads a task result with or without what its child is waiting on the user for", () => {
+    const result = {
+      taskId: "node-task-1",
+      childThreadId: "thread-child-1",
+      childRunId: "run-child-1",
+      childNodeId: "node-task-1",
+      status: "running",
+      workState: "working",
+      hasPendingChildRuns: false,
+      providerInstanceId: "claudeAgent",
+      model: null,
+      summary: null,
+      resultContextTransferId: null,
+      latestTerminalRunId: null,
+      latestTerminalStatus: null,
+      latestTerminalSummary: null,
+      latestTerminalResultContextTransferId: null,
+      waitTimedOut: false,
+    };
+    // What a server from before the field sends.
+    expect(decodeDelegateTaskResult(result).waitingOnUser).toBeUndefined();
+    expect(
+      decodeDelegateTaskResult({
+        ...result,
+        waitingOnUser: { kind: "approval", prompt: "Run git push" },
+      }).waitingOnUser,
+    ).toEqual({ kind: "approval", prompt: "Run git push" });
+    expect(
+      decodeDelegateTaskResult({ ...result, waitingOnUser: { kind: "question", prompt: null } })
+        .waitingOnUser,
+    ).toEqual({ kind: "question", prompt: null });
+  });
   it("decodes cross-provider delegated task requests and durable results", () => {
     const request = decodeDelegateTaskInput({
       task: "Inspect the workspace and report the result.",

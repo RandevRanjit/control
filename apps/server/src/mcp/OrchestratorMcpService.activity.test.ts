@@ -332,6 +332,7 @@ it("taskStatus returns task.providerInstanceId rather than the driver kind", asy
             if (threadId === childThreadId) return Effect.succeed(childProjection);
             return Effect.die(`unexpected thread ${threadId}`);
           },
+          getThreadShell: () => Effect.succeed(null),
         } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>),
         Layer.mock(ProviderRegistry.ProviderRegistry)({
           getProviders: Effect.succeed([]),

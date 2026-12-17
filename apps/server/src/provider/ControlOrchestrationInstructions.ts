@@ -17,7 +17,7 @@ export const CONTROL_ORCHESTRATION_INSTRUCTIONS = `Control's tools by job. Ordin
 - Pull requests: \`gh pr create\` links its PR; link any other you work on with \`link_pull_request\`. Asked to watch one: \`watch_pull_request\`, then end your turn.
 - Secrets: \`request_secret\`, never in chat. Vault tokens are in your env: \`secret_list\`.
 - Private files that must not reach you: \`local_model_run\`.
-- \`open\`, \`screencapture\` and computer use take the user's screen, and may wait for their approval, however long. Prefer cua-driver or the browser.`;
+- \`open\`, \`screencapture\` and computer use take the user's screen, and may wait for their approval, however long. Prefer the browser or a tool that works in the background.`;
 
 const CONTROL_BROWSER_TOOL_INSTRUCTIONS = `
 

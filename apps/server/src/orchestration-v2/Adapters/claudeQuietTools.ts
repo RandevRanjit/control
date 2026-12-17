@@ -1,7 +1,8 @@
 /**
- * Quiet by default (HANDOFF-v2 §4): tool calls that take focus from the
- * owner's screen ask first and hold until answered, in every permission mode.
- * cua-driver works in the background by design, so it is not listed.
+ * Ask before taking focus (HANDOFF-v2 §4, the askBeforeTakingFocus setting): when
+ * it is on, tool calls that take focus from the owner's screen ask first and hold
+ * until answered, in every permission mode. cua-driver works in the background by
+ * design, so it is not listed.
  */
 
 // Shell separators that start a new command: ; & | newlines and $( or `.

@@ -1367,111 +1367,123 @@ describe("ClaudeAdapterV2 owner asks", () => {
 });
 
 describe("ClaudeAdapterV2 quiet hold", () => {
+  // Opens a bypass-permissions session and returns its PreToolUse hook.
+  const openQuietHoldHook = (askBeforeTakingFocus: boolean) =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const attachmentsDir = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "control-claude-quiet-hold-",
+      });
+      let openedOptions: ClaudeAdapterV2.ClaudeAgentSdkQueryOptions | undefined;
+      const adapter = ClaudeAdapterV2.makeClaudeAdapterV2({
+        instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
+        settings: DEFAULT_CLAUDE_SETTINGS,
+        environment: {},
+        attachmentsDir,
+        fileSystem,
+        path: yield* Path.Path,
+        crypto: yield* Crypto.Crypto,
+        idAllocator,
+        askBeforeTakingFocus: Effect.succeed(askBeforeTakingFocus),
+        queryRunner: {
+          allocateSessionId: Effect.succeed("native-thread-claude-quiet-hold"),
+          open: (input) =>
+            Effect.sync(() => {
+              openedOptions = input.options;
+              return {
+                messages: Stream.never,
+                offer: () => Effect.void,
+                setModel: () => Effect.void,
+                setPermissionMode: () => Effect.void,
+                backgroundTasks: () => Effect.succeed(false),
+                interrupt: Effect.void,
+                close: Effect.void,
+              };
+            }),
+          forkSession: () => Effect.die("unused"),
+          subagentLaunchToolUseId: () => Effect.succeed(null),
+          assertComplete: Effect.void,
+        },
+      });
+      const runtimePolicy = ProviderAdapterV2RuntimePolicy.make({
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        cwd: "/workspace",
+      });
+      const threadId = ThreadId.make("thread-claude-quiet-hold");
+      const runtime = yield* adapter.openSession({
+        threadId,
+        providerSessionId: ProviderSessionId.make("provider-session-claude-quiet-hold"),
+        modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+        runtimePolicy,
+      });
+      const providerThread = yield* runtime.ensureThread({
+        threadId,
+        modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+        runtimePolicy,
+      });
+      const now = yield* DateTime.now;
+      yield* runtime.startTurn(
+        makeClaudeTestTurnInput({
+          threadId,
+          providerThread,
+          now,
+          attemptId: RunAttemptId.make("attempt-claude-quiet-hold"),
+          text: "Take a screenshot.",
+          attachments: [],
+          runtimePolicy,
+        }),
+      );
+      assert.equal(openedOptions?.permissionMode, "bypassPermissions");
+      const matcher = openedOptions?.hooks?.PreToolUse?.[0];
+      assert.isDefined(matcher);
+      const hook = matcher!.hooks[0]!;
+      const runBash = (toolUseId: string, command: string) =>
+        Effect.promise(() =>
+          hook(
+            {
+              hook_event_name: "PreToolUse",
+              session_id: "native-thread-claude-quiet-hold",
+              transcript_path: "/tmp/transcript.jsonl",
+              cwd: "/workspace",
+              tool_name: "Bash",
+              tool_input: { command },
+              tool_use_id: toolUseId,
+            } as unknown as HookInput,
+            toolUseId,
+            { signal: new AbortController().signal },
+          ),
+        );
+      // Whichever comes first: the hook's answer, or an approval asked of the owner.
+      const firstOutcome = (toolUseId: string, command: string) =>
+        Effect.gen(function* () {
+          const requestEvent = yield* runtime.events.pipe(
+            Stream.filter((event) => event.type === "runtime_request.updated"),
+            Stream.runHead,
+            Effect.forkScoped,
+          );
+          const decided = yield* runBash(toolUseId, command).pipe(Effect.forkScoped);
+          const first = yield* Effect.raceFirst(
+            Fiber.join(requestEvent).pipe(
+              Effect.map((event) => ({ type: "request", event }) as const),
+            ),
+            Fiber.join(decided).pipe(
+              Effect.map((result) => ({ type: "decision", result }) as const),
+            ),
+          );
+          return { first, decided };
+        });
+      return { runtime, runBash, firstOutcome };
+    });
+
   it.effect("holds a focus-stealing call for approval even with permissions bypassed", () =>
     Effect.scoped(
       Effect.gen(function* () {
-        const fileSystem = yield* FileSystem.FileSystem;
-        const idAllocator = yield* IdAllocator.IdAllocatorV2;
-        const attachmentsDir = yield* fileSystem.makeTempDirectoryScoped({
-          prefix: "control-claude-quiet-hold-",
-        });
-        let openedOptions: ClaudeAdapterV2.ClaudeAgentSdkQueryOptions | undefined;
-        const adapter = ClaudeAdapterV2.makeClaudeAdapterV2({
-          instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
-          settings: DEFAULT_CLAUDE_SETTINGS,
-          environment: {},
-          attachmentsDir,
-          fileSystem,
-          path: yield* Path.Path,
-          crypto: yield* Crypto.Crypto,
-          idAllocator,
-          queryRunner: {
-            allocateSessionId: Effect.succeed("native-thread-claude-quiet-hold"),
-            open: (input) =>
-              Effect.sync(() => {
-                openedOptions = input.options;
-                return {
-                  messages: Stream.never,
-                  offer: () => Effect.void,
-                  setModel: () => Effect.void,
-                  setPermissionMode: () => Effect.void,
-                  backgroundTasks: () => Effect.succeed(false),
-                  interrupt: Effect.void,
-                  close: Effect.void,
-                };
-              }),
-            forkSession: () => Effect.die("unused"),
-            subagentLaunchToolUseId: () => Effect.succeed(null),
-            assertComplete: Effect.void,
-          },
-        });
-        const runtimePolicy = ProviderAdapterV2RuntimePolicy.make({
-          runtimeMode: "full-access",
-          interactionMode: "default",
-          cwd: "/workspace",
-        });
-        const threadId = ThreadId.make("thread-claude-quiet-hold");
-        const runtime = yield* adapter.openSession({
-          threadId,
-          providerSessionId: ProviderSessionId.make("provider-session-claude-quiet-hold"),
-          modelSelection: CLAUDE_TEST_MODEL_SELECTION,
-          runtimePolicy,
-        });
-        const providerThread = yield* runtime.ensureThread({
-          threadId,
-          modelSelection: CLAUDE_TEST_MODEL_SELECTION,
-          runtimePolicy,
-        });
-        const now = yield* DateTime.now;
-        yield* runtime.startTurn(
-          makeClaudeTestTurnInput({
-            threadId,
-            providerThread,
-            now,
-            attemptId: RunAttemptId.make("attempt-claude-quiet-hold"),
-            text: "Take a screenshot.",
-            attachments: [],
-            runtimePolicy,
-          }),
-        );
-        assert.equal(openedOptions?.permissionMode, "bypassPermissions");
-        const matcher = openedOptions?.hooks?.PreToolUse?.[0];
-        assert.isDefined(matcher);
-        const hook = matcher!.hooks[0]!;
-        const preToolUse = (toolUseId: string, command: string) =>
-          ({
-            hook_event_name: "PreToolUse",
-            session_id: "native-thread-claude-quiet-hold",
-            transcript_path: "/tmp/transcript.jsonl",
-            cwd: "/workspace",
-            tool_name: "Bash",
-            tool_input: { command },
-            tool_use_id: toolUseId,
-          }) as unknown as HookInput;
+        const { runtime, runBash, firstOutcome } = yield* openQuietHoldHook(true);
+        assert.deepEqual(yield* runBash("tool-quiet", "git status"), {});
 
-        const quiet = yield* Effect.promise(() =>
-          hook(preToolUse("tool-quiet", "git status"), "tool-quiet", {
-            signal: new AbortController().signal,
-          }),
-        );
-        assert.deepEqual(quiet, {});
-
-        const requestEvent = yield* runtime.events.pipe(
-          Stream.filter((event) => event.type === "runtime_request.updated"),
-          Stream.runHead,
-          Effect.forkScoped,
-        );
-        const held = yield* Effect.promise(() =>
-          hook(preToolUse("tool-shot", "screencapture -x /tmp/a.png"), "tool-shot", {
-            signal: new AbortController().signal,
-          }),
-        ).pipe(Effect.forkScoped);
-        const first = yield* Effect.raceFirst(
-          Fiber.join(requestEvent).pipe(
-            Effect.map((event) => ({ type: "request", event }) as const),
-          ),
-          Fiber.join(held).pipe(Effect.map((result) => ({ type: "decision", result }) as const)),
-        );
+        const { first, decided } = yield* firstOutcome("tool-shot", "screencapture -x /tmp/a.png");
         assert.equal(first.type, "request", "the screenshot ran without asking");
         if (first.type !== "request") return;
         const event = first.event;
@@ -1482,10 +1494,22 @@ describe("ClaudeAdapterV2 quiet hold", () => {
           requestId: event.value.runtimeRequest.id,
           decision: "accept",
         });
-        const result = (yield* Fiber.join(held)) as {
+        const result = (yield* Fiber.join(decided)) as {
           readonly hookSpecificOutput?: { readonly permissionDecision?: string };
         };
         assert.equal(result.hookSpecificOutput?.permissionDecision, "allow");
+      }).pipe(Effect.provide(Layer.merge(IdAllocator.layer, NodeServices.layer))),
+    ),
+  );
+
+  it.effect("lets a focus-stealing call run when the owner turned asking off", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { firstOutcome } = yield* openQuietHoldHook(false);
+        const { first } = yield* firstOutcome("tool-open", "open -g /tmp/Tempo.app");
+        assert.equal(first.type, "decision", "the call waited for an approval");
+        if (first.type !== "decision") return;
+        assert.deepEqual(first.result, {});
       }).pipe(Effect.provide(Layer.merge(IdAllocator.layer, NodeServices.layer))),
     ),
   );

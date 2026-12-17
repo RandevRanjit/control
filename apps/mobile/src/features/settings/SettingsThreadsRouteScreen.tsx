@@ -97,6 +97,7 @@ function AutoSettleSettingsRows() {
       autoResumeLimitedThreads?: boolean;
       snoozeLimitedThreads?: boolean;
       usagePaceNotice?: boolean;
+      askBeforeTakingFocus?: boolean;
     },
   ) => {
     if (
@@ -212,6 +213,17 @@ function AutoSettleSettingsRows() {
             value={uniformMobileSetting(displayTargets, "usagePaceNotice")}
             disabled={disabled}
             onValueChange={(value) => writeToAll({ usagePaceNotice: value })}
+          />
+        </SettingsSection>
+      ) : null}
+      {!projectSelected ? (
+        <SettingsSection title="Agents">
+          <SettingsSwitchRow
+            icon="desktopcomputer"
+            label="Ask before agents take focus"
+            value={uniformMobileSetting(displayTargets, "askBeforeTakingFocus")}
+            disabled={disabled}
+            onValueChange={(value) => writeToAll({ askBeforeTakingFocus: value })}
           />
         </SettingsSection>
       ) : null}

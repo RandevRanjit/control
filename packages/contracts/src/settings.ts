@@ -1062,6 +1062,10 @@ export const ServerSettings = Schema.Struct({
   // On by default: when an account's 5-hour window runs ahead of pace, working chats are told
   // to stop spawning subagents and workflows (UsagePaceGuard).
   usagePaceNotice: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  // Off by default (owner, 17 Dec 2026): an agent's call that takes focus (open, screencapture,
+  // computer use) runs without asking, so a background chat never waits on an unseen approval.
+  // On, it asks and holds in every permission mode (claudeQuietTools.ts).
+  askBeforeTakingFocus: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   // CONTROL's auto-compact (HANDOFF-v2 §4.1): a chat over autoCompactMinTokens,
   // idle for autoCompactIdleMinutes, runs /compact once while the cache is warm.
   // 25 lands before the 30-min idle release closes the Claude process.
@@ -1381,6 +1385,7 @@ export const ServerSettingsPatch = Schema.Struct({
   sidebarAutoSettleOnMerge: Schema.optionalKey(Schema.Boolean),
   autoResumeLimitedThreads: Schema.optionalKey(Schema.Boolean),
   usagePaceNotice: Schema.optionalKey(Schema.Boolean),
+  askBeforeTakingFocus: Schema.optionalKey(Schema.Boolean),
   snoozeLimitedThreads: Schema.optionalKey(Schema.Boolean),
   autoCompact: Schema.optionalKey(Schema.Boolean),
   autoCompactIdleMinutes: Schema.optionalKey(AutoCompactIdleMinutes),

@@ -517,6 +517,9 @@ export function useSettingsRestore(onRestored?: () => void) {
       ...(settings.usagePaceNotice !== DEFAULT_UNIFIED_SETTINGS.usagePaceNotice
         ? ["Pace notice to working threads"]
         : []),
+      ...(settings.askBeforeTakingFocus !== DEFAULT_UNIFIED_SETTINGS.askBeforeTakingFocus
+        ? ["Ask before agents take focus"]
+        : []),
       ...(settings.snoozeLimitedThreads !== DEFAULT_UNIFIED_SETTINGS.snoozeLimitedThreads
         ? ["Snooze limited threads"]
         : []),
@@ -644,6 +647,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       settings.autoResumeLimitedThreads,
       settings.snoozeLimitedThreads,
       settings.usagePaceNotice,
+      settings.askBeforeTakingFocus,
       settings.sidebarProjectGroupingMode,
       settings.sidebarProjectSortOrder,
       settings.sidebarWorkingShelfEnabled,
@@ -759,6 +763,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       autoResumeLimitedThreads: DEFAULT_UNIFIED_SETTINGS.autoResumeLimitedThreads,
       snoozeLimitedThreads: DEFAULT_UNIFIED_SETTINGS.snoozeLimitedThreads,
       usagePaceNotice: DEFAULT_UNIFIED_SETTINGS.usagePaceNotice,
+      askBeforeTakingFocus: DEFAULT_UNIFIED_SETTINGS.askBeforeTakingFocus,
       responseStreamingMode: DEFAULT_UNIFIED_SETTINGS.responseStreamingMode,
       enableProviderUpdateChecks: DEFAULT_UNIFIED_SETTINGS.enableProviderUpdateChecks,
       continueThreadsAfterServerUpdate: DEFAULT_UNIFIED_SETTINGS.continueThreadsAfterServerUpdate,
@@ -2507,6 +2512,22 @@ export function GeneralSettingsPanel() {
               checked={settings.usagePaceNotice}
               onCheckedChange={(checked) => updateSettings({ usagePaceNotice: Boolean(checked) })}
               aria-label="Pace notice to working threads"
+            />
+          }
+        />
+        <SettingsRow
+          serverScoped
+          {...searchableSetting("ask-before-taking-focus")}
+          description="Agents ask before a call that takes focus from your screen: opening an app, a screenshot, computer use. They wait until you answer, even with permissions bypassed. Off, those calls just run, so background threads never wait on you."
+          settingKeys={["askBeforeTakingFocus"]}
+          control={
+            <ScopedSwitch
+              settingKeys={["askBeforeTakingFocus"]}
+              checked={settings.askBeforeTakingFocus}
+              onCheckedChange={(checked) =>
+                updateSettings({ askBeforeTakingFocus: Boolean(checked) })
+              }
+              aria-label="Ask before agents take focus"
             />
           }
         />

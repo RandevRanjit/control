@@ -60,6 +60,7 @@ import {
   type ChatAttachment,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   ClaudeSettings,
+  DEFAULT_SERVER_SETTINGS,
   defaultInstanceIdForDriver,
   LocalModelError,
   type LocalModelId,
@@ -119,6 +120,7 @@ import { planClaudeSkillDispatch } from "../../provider/Drivers/ClaudeSkillDispa
 import { discoverClaudeSkills } from "../../provider/Drivers/ClaudeSkills.ts";
 import { compileClaudeModelSelection } from "../../claudeModelOptions.ts";
 import * as ServerConfig from "../../config.ts";
+import * as ServerSettings from "../../serverSettings.ts";
 import { CONTROL_CHAT_ENV } from "../../lock/ClaudeLockHook.ts";
 import { expandHomePath } from "../../pathExpansion.ts";
 import { signalProcessGroup } from "../../process/processGroup.ts";
@@ -3663,6 +3665,8 @@ export interface ClaudeAdapterV2Options {
   /** Stand-ins for the vault secrets a chat's project may use, and the backstop that blanks their
    * values out of tool output (see openQuery). */
   readonly vault?: Pick<SecretProxy.SecretProxy["Service"], "standIns" | "redact">;
+  /** Whether a call that takes focus asks first (the askBeforeTakingFocus setting), read per call. */
+  readonly askBeforeTakingFocus?: Effect.Effect<boolean>;
 }
 
 /** Points claude at a local model's llama-server, which serves Anthropic's Messages API. */
@@ -3686,6 +3690,9 @@ export function makeClaudeAdapterV2(
   adapterOptions: ClaudeAdapterV2Options,
 ): ProviderAdapter.ProviderAdapterV2Shape {
   const { attachmentsDir, fileSystem, path, crypto, idAllocator, queryRunner } = adapterOptions;
+  const askBeforeTakingFocus =
+    adapterOptions.askBeforeTakingFocus ??
+    Effect.succeed(DEFAULT_SERVER_SETTINGS.askBeforeTakingFocus);
   const modelCatalog = adapterOptions.modelCatalog ?? Effect.succeed(BUNDLED_CLAUDE_MODEL_CATALOG);
   const continuationRequests = adapterOptions.continuationRequests ?? {
     offer: () => Effect.void,
@@ -8168,10 +8175,10 @@ export function makeClaudeAdapterV2(
           );
         });
 
-        // Quiet by default: a call that takes focus asks and holds in every
-        // permission mode, bypass included, so it runs a PreToolUse hook
-        // rather than relying on canUseTool. "Accept for session" lets that
-        // kind of call through for the rest of this session.
+        // With askBeforeTakingFocus on, a call that takes focus asks and holds
+        // in every permission mode, bypass included, so it runs a PreToolUse
+        // hook rather than relying on canUseTool. "Accept for session" lets
+        // that kind of call through for the rest of this session.
         const quietAllowedForSession = new Set<string>();
         const quietApprovedToolUseIds = new Set<string>();
         const quietHoldEffect = Effect.fn("ClaudeAdapterV2.quietHold")(function* (
@@ -8181,6 +8188,7 @@ export function makeClaudeAdapterV2(
           if (input.hook_event_name !== "PreToolUse") return {};
           const reason = focusStealingReason(input.tool_name, input.tool_input);
           if (reason === null || quietAllowedForSession.has(reason)) return {};
+          if (!(yield* askBeforeTakingFocus)) return {};
           const decided = (permissionDecision: "allow" | "deny", why: string) =>
             ({
               hookSpecificOutput: {
@@ -9826,6 +9834,7 @@ export const createClaudeAdapterV2 = Effect.fn("ClaudeAdapterV2Driver.create")(
     const continuationRequests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
     const localModels = yield* Effect.serviceOption(LocalModels.LocalModels);
     const vault = yield* Effect.serviceOption(SecretProxy.SecretProxy);
+    const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
     const baseEnvironment = mergeProviderInstanceEnvironment(environment, hostEnvironment);
     const claudeEnvironment = yield* makeClaudeEnvironment(config, baseEnvironment);
     const path = yield* Path.Path;
@@ -9847,6 +9856,14 @@ export const createClaudeAdapterV2 = Effect.fn("ClaudeAdapterV2Driver.create")(
       continuationRequests,
       ...(Option.isSome(localModels) ? { localModels: localModels.value } : {}),
       ...(Option.isSome(vault) ? { vault: vault.value } : {}),
+      ...(Option.isSome(serverSettings)
+        ? {
+            askBeforeTakingFocus: serverSettings.value.getSettings.pipe(
+              Effect.map((settings) => settings.askBeforeTakingFocus),
+              Effect.orElseSucceed(() => DEFAULT_SERVER_SETTINGS.askBeforeTakingFocus),
+            ),
+          }
+        : {}),
       ...hooks,
     });
   },

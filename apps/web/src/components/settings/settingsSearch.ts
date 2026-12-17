@@ -375,6 +375,14 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "ask-before-taking-focus",
+    title: "Ask before agents take focus",
+    to: "/settings/general",
+    searchTerms: [
+      "approval permission open app screenshot computer use focus steal background quiet",
+    ],
+  },
+  {
     id: "working-shelf",
     title: "Working section (beta)",
     to: "/settings/general",

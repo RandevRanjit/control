@@ -221,6 +221,35 @@ it.effect("checks capability through the production registration", () =>
   ),
 );
 
+it.effect("loads the loose-end and output tools with the session and defers the rest", () =>
+  Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    // Claude Code loads a tool without ToolSearch when its `_meta` says so.
+    const loaded = server.tools
+      .filter(({ tool }) => tool._meta?.["anthropic/alwaysLoad"] === true)
+      .map(({ tool }) => tool.name);
+    expect(loaded.toSorted()).toEqual([
+      "loose_end_add",
+      "loose_end_close",
+      "loose_end_list",
+      "output_add",
+    ]);
+  }).pipe(
+    Effect.provide(
+      layerOrchestratorToolkit.pipe(
+        Layer.provideMerge(McpServer.McpServer.layer),
+        Layer.provide(NodeCrypto.layer),
+        Layer.provide(Layer.mock(ThreadManagement.ThreadManagementService)({})),
+        Layer.provide(Layer.mock(ProviderRegistry.ProviderRegistry)({})),
+        Layer.provide(Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({})),
+        Layer.provide(Layer.mock(ScheduledTaskService.ScheduledTaskService)({})),
+        Layer.provide(Layer.mock(ProjectService.ProjectService)({})),
+        Layer.provide(Layer.mock(SecretRequests.SecretRequests)({})),
+      ),
+    ),
+  ),
+);
+
 it.effect("returns a bounded public failure without serializing storage causes", () =>
   Effect.gen(function* () {
     const server = yield* McpServer.McpServer;

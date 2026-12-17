@@ -451,6 +451,26 @@ const previewSnapshotFailure = <E>(cause: Cause.Cause<E>) => {
   }).pipe(Effect.as(result));
 };
 
+// The tools every turn can need. Claude Code loads these with the session, so no ToolSearch
+// round precedes them and a compaction cannot drop their schemas; every other tool stays deferred.
+const ALWAYS_LOADED_TOOLS: ReadonlySet<string> = new Set([
+  "loose_end_add",
+  "loose_end_close",
+  "loose_end_list",
+  "output_add",
+]);
+
+/**
+ * What Claude Code reads from a tool's `_meta`. The browser panel's tools are named `preview_*`,
+ * so the hint lets a ToolSearch for "browser" find them.
+ */
+const advertisedToolMeta = (name: string) =>
+  ALWAYS_LOADED_TOOLS.has(name)
+    ? { _meta: { "anthropic/alwaysLoad": true } }
+    : name.startsWith("preview_")
+      ? { _meta: { "anthropic/searchHint": "browser" } }
+      : {};
+
 const registerPreviewSnapshot = Effect.fn("McpHttpServer.registerPreviewSnapshot")(function* () {
   const server = yield* McpServer.McpServer;
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
@@ -466,6 +486,7 @@ const registerPreviewSnapshot = Effect.fn("McpHttpServer.registerPreviewSnapshot
       name: tool.name,
       description: Tool.getDescription(tool),
       inputSchema: advertisedJsonSchema(tool),
+      ...advertisedToolMeta(tool.name),
       annotations: {
         ...Context.getOption(tool.annotations, Tool.Title).pipe(
           Option.map((title) => ({ title })),
@@ -770,7 +791,8 @@ export const toolkitRegistration = <Tools extends Record<string, Tool.Any>, EX, 
   Layer.effectDiscard(
     Effect.gen(function* () {
       const server = yield* McpServer.McpServer;
-      // Advertise each tool's compact input schema; calls still decode with the full one.
+      // Advertise each tool's compact input schema and its `_meta`; calls still decode with the
+      // full schema.
       const advertising = McpServer.McpServer.of({
         ...server,
         addTool: (registration) =>
@@ -779,6 +801,7 @@ export const toolkitRegistration = <Tools extends Record<string, Tool.Any>, EX, 
             tool: new McpSchema.Tool({
               ...registration.tool,
               inputSchema: advertisedInputSchema(registration.tool.inputSchema),
+              ...advertisedToolMeta(registration.tool.name),
             }),
           }),
       });

@@ -366,6 +366,20 @@ it.effect.each([
   ).pipe(Effect.provide(layerTest)),
 );
 
+it.effect('lets a ToolSearch for "browser" find the preview tools, and loads none up front', () =>
+  Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const preview = server.tools.filter(({ tool }) => tool.name.startsWith("preview_"));
+    const names = preview.map(({ tool }) => tool.name);
+    // One through the toolkit registration, one registered by hand.
+    expect(names).toContain("preview_open");
+    expect(names).toContain("preview_snapshot");
+    for (const { tool } of preview) {
+      expect(tool._meta, tool.name).toEqual({ "anthropic/searchHint": "browser" });
+    }
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("refuses preview tools to a client outside a thread before they run", () =>
   Effect.gen(function* () {
     const server = yield* McpServer.McpServer;

@@ -6,38 +6,84 @@ import {
   controlOrchestrationPromptForFirstRun,
   controlOrchestrationSystemPrompt,
 } from "./ControlOrchestrationInstructions.ts";
+import { AttachmentToolkit } from "../mcp/toolkits/attachment/tools.ts";
+import { DeviceToolkit } from "../mcp/toolkits/device/tools.ts";
+import { EnvironmentToolkit } from "../mcp/toolkits/environment/tools.ts";
+import { HtmlToolkit } from "../mcp/toolkits/html/tools.ts";
+import { LocalModelsToolkit } from "../mcp/toolkits/localModels/tools.ts";
+import { OrchestratorToolkit } from "../mcp/toolkits/orchestrator/tools.ts";
+import { PreviewToolkit } from "../mcp/toolkits/preview/tools.ts";
+import { PreviewControlsToolkit } from "../mcp/toolkits/previewControls/tools.ts";
+import { ProjectToolkit } from "../mcp/toolkits/project/tools.ts";
+import { PullRequestsToolkit } from "../mcp/toolkits/pullRequests/tools.ts";
+import { ThreadToolkit } from "../mcp/toolkits/thread/tools.ts";
+import { WorktreeToolkit } from "../mcp/toolkits/worktree/tools.ts";
 
 describe("Control orchestration provider instructions", () => {
-  it("distinguishes delegated subagents from ordinary top-level threads", () => {
-    assert.include(CONTROL_ORCHESTRATION_INSTRUCTIONS, "use `delegate_task`");
-    assert.include(CONTROL_ORCHESTRATION_INSTRUCTIONS, "make new top-level threads");
-    assert.include(CONTROL_ORCHESTRATION_INSTRUCTIONS, '"Subagent", "delegate" and "parallel"');
-    assert.include(CONTROL_ORCHESTRATION_INSTRUCTIONS, "another provider");
-    assert.include(CONTROL_ORCHESTRATION_INSTRUCTIONS, "is a new `delegate_task`");
-    assert.include(
-      CONTROL_ORCHESTRATION_INSTRUCTIONS,
-      "Do not use `thread_send` on `childThreadId`",
-    );
-  });
-
-  it("keeps Control's own rules: secrets, loose ends, local models, background output", () => {
-    assert.include(CONTROL_ORCHESTRATION_INSTRUCTIONS, "Never ask for one in chat");
-    assert.include(CONTROL_ORCHESTRATION_INSTRUCTIONS, "`loose_end_add`");
-    assert.include(CONTROL_ORCHESTRATION_INSTRUCTIONS, "`output_add`");
-    assert.include(CONTROL_ORCHESTRATION_INSTRUCTIONS, "`local_model_run`");
-    assert.include(CONTROL_ORCHESTRATION_INSTRUCTIONS, "--line-buffered");
+  it("names one tool for each job an agent brings to Control", () => {
+    for (const tool of [
+      "`loose_end_add`",
+      "`loose_end_close`",
+      "`output_add`",
+      "`html_render`",
+      "`preview_status`",
+      "`delegate_task`",
+      "`thread_launch`",
+      "`thread_send`",
+      "`schedule_task`",
+      "`link_pull_request`",
+      "`watch_pull_request`",
+      "`request_secret`",
+      "`secret_list`",
+      "`local_model_run`",
+    ]) {
+      assert.include(CONTROL_ORCHESTRATION_INSTRUCTIONS, tool);
+    }
     assert.include(CONTROL_ORCHESTRATION_INSTRUCTIONS, "control-thread://v1/<threadId>");
   });
 
-  it("costs every thread well under half its former 7 KB", () => {
-    assert.isBelow(new TextEncoder().encode(CONTROL_ORCHESTRATION_INSTRUCTIONS).length, 3_400);
+  it("sends web pages to Control's browser and subagents to the native tool", () => {
+    assert.include(CONTROL_ORCHESTRATION_INSTRUCTIONS, "Web pages: Control's browser, `preview_*`");
+    assert.include(CONTROL_ORCHESTRATION_INSTRUCTIONS, "Subagent: your own Agent tool");
+    assert.include(CONTROL_ORCHESTRATION_INSTRUCTIONS, "only when the user asks");
+    assert.notInclude(CONTROL_ORCHESTRATION_INSTRUCTIONS, "another provider");
   });
 
-  it("documents structured schedules instead of JSON strings", () => {
-    assert.include(CONTROL_ORCHESTRATION_INSTRUCTIONS, "structured object, never as JSON text");
-    assert.include(CONTROL_ORCHESTRATION_INSTRUCTIONS, '{"type":"webhook"}');
-    assert.include(CONTROL_ORCHESTRATION_INSTRUCTIONS, '"everyMs":3600000');
-    assert.include(CONTROL_ORCHESTRATION_INSTRUCTIONS, "bindToCurrentThread=false");
+  it("names only tools the server registers", () => {
+    const registered = new Set(
+      [
+        OrchestratorToolkit,
+        PreviewToolkit,
+        PreviewControlsToolkit,
+        WorktreeToolkit,
+        ThreadToolkit,
+        AttachmentToolkit,
+        ProjectToolkit,
+        EnvironmentToolkit,
+        DeviceToolkit,
+        PullRequestsToolkit,
+        HtmlToolkit,
+        LocalModelsToolkit,
+      ].flatMap((toolkit) => Object.values(toolkit.tools).map((tool) => tool.name)),
+    );
+    const named = [...CONTROL_ORCHESTRATION_INSTRUCTIONS.matchAll(/`([a-z]+(?:_[a-z]+)+)(_\*)?`/g)];
+    assert.isAbove(named.length, 12);
+    for (const [, name = "", family] of named) {
+      const known =
+        family === undefined
+          ? registered.has(name)
+          : [...registered].some((tool) => tool.startsWith(`${name}_`));
+      assert.isTrue(known, `${name}${family ?? ""} is not a Control tool`);
+    }
+  });
+
+  it("stays a routing table: at most 2,000 characters, the detail left to tool descriptions", () => {
+    assert.isAtMost(CONTROL_ORCHESTRATION_INSTRUCTIONS.length, 2_000);
+    assert.notInclude(CONTROL_ORCHESTRATION_INSTRUCTIONS, "Workspaces for new threads");
+    assert.notInclude(CONTROL_ORCHESTRATION_INSTRUCTIONS, "structured object, never as JSON text");
+    // `gh pr create` links its own PR (PullRequestSyncReactor), so no rule to link every PR.
+    assert.notInclude(CONTROL_ORCHESTRATION_INSTRUCTIONS, "do not link for you");
+    assert.include(CONTROL_ORCHESTRATION_INSTRUCTIONS, "`gh pr create` links its PR");
   });
 
   it("injects prompt fallback only for an MCP-enabled first run", () => {
@@ -73,7 +119,7 @@ describe("Control orchestration provider instructions", () => {
 
     assert.include(injected, "Control interaction mode: Default");
     assert.include(injected, "Control browser");
-    assert.include(injected, "Control orchestration");
+    assert.include(injected, "Control's tools by job");
     assert.include(injected, "<user_request>\nInspect the repository.\n</user_request>");
   });
 
@@ -103,6 +149,6 @@ describe("Control orchestration provider instructions", () => {
     });
     assert.include(withoutMcp, "Control interaction mode: Default");
     assert.notInclude(withoutMcp, "Control browser");
-    assert.notInclude(withoutMcp, "Control orchestration");
+    assert.notInclude(withoutMcp, "Control's tools by job");
   });
 });

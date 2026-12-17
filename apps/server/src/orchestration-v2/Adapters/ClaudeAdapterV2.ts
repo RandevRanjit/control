@@ -153,7 +153,6 @@ import {
 } from "../../provider/claudeUsageLimits.ts";
 import type { ServerProviderShape } from "../../provider/ServerProvider.ts";
 import { mergeProviderInstanceEnvironment } from "../../provider/ProviderInstanceEnvironment.ts";
-import { CONTROL_ORCHESTRATION_INSTRUCTIONS } from "../../provider/ControlOrchestrationInstructions.ts";
 import { buildRuntimeInstructions } from "../../provider/RuntimeInstructions.ts";
 import { mcpToolPresentation, normalizeMcpText } from "../../provider/McpToolPresentation.ts";
 import * as McpProviderSession from "../../mcp/McpProviderSession.ts";
@@ -1145,9 +1144,8 @@ export function makeClaudeQueryOptions(input: {
     systemPrompt: {
       type: "preset" as const,
       preset: "claude_code" as const,
-      append:
-        buildRuntimeInstructions({ harness: "Claude Code" }) +
-        (input.mcpServers === undefined ? "" : CONTROL_ORCHESTRATION_INSTRUCTIONS),
+      // Control's tool routing travels as its MCP server's instructions, not here.
+      append: buildRuntimeInstructions({ harness: "Claude Code" }),
     },
     ...(Object.keys(extraArgs).length === 0 ? {} : { extraArgs }),
   };

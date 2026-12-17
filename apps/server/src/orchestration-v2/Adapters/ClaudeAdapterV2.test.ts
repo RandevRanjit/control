@@ -858,7 +858,9 @@ describe("ClaudeAdapterV2 native protocol logging", () => {
       };
       assert.equal(systemPrompt.type, "preset");
       assert.equal(systemPrompt.preset, "claude_code");
-      assert.include(systemPrompt.append ?? "", "use `delegate_task`");
+      // The append is the runtime note; tool routing travels as the MCP server's instructions.
+      assert.include(systemPrompt.append ?? "", "<runtime_info>");
+      assert.notInclude(systemPrompt.append ?? "", "delegate_task");
       const logged = ClaudeAdapterV2.loggedClaudeQueryOptions(options);
       assert.equal(logged.hasMcpServers, true);
       assert.notInclude(JSON.stringify(logged), "secret-claude-token");

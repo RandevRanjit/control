@@ -2,35 +2,23 @@ import { describe, expect, it } from "vite-plus/test";
 import { buildRuntimeInstructions } from "./RuntimeInstructions.ts";
 
 describe("buildRuntimeInstructions", () => {
-  it("requires explicit registration of every PR and stack layer", () => {
-    const instructions = buildRuntimeInstructions({ harness: "Codex" });
-    // The block reaches threads with no Control MCP too, so it only applies when the tool exists.
-    expect(instructions).toContain(
-      "When the control MCP server has link_pull_request, link each PR you create or work on",
-    );
-    expect(instructions).toContain("one link_pull_request per PR, full URL, every stack layer");
-    expect(instructions).toContain("Host CLIs and APIs do not link for you.");
-    expect(instructions).toContain("If linking fails, say so.");
-    // Listing linked PRs as an end-of-work check found nothing to add in audited threads.
-    expect(instructions).not.toContain("list_thread_pull_requests");
-  });
-
-  it("waits on a PR only with the watch, and unwatches before handing back", () => {
+  it("leaves pull requests to Control's routing table, which only sessions with its tools read", () => {
     const instructions = buildRuntimeInstructions({ harness: "Claude Code" });
-    expect(instructions).toContain(
-      "and watch_pull_request is available, call it and end your turn",
-    );
-    expect(instructions).toContain("do not poll or run your own watcher");
-    expect(instructions).toContain("call unwatch_pull_request");
-    expect(instructions).toContain(
-      "Without these tools, say the PR is not linked or watched rather than polling it.",
-    );
+    expect(instructions).not.toContain("pull_request_linking");
+    expect(instructions).not.toContain("link_pull_request");
   });
 
-  it("costs every thread well under half its former 1.6 KB", () => {
+  it("tells the agent to let a background command print as it runs", () => {
+    const instructions = buildRuntimeInstructions({ harness: "Claude Code" });
+    expect(instructions).toContain("The user follows a background command through Show");
+    expect(instructions).toContain("no `grep` without `--line-buffered`");
+    expect(instructions.endsWith("</runtime_info>")).toBe(true);
+  });
+
+  it("costs every thread about a third of its former 1.6 KB", () => {
     expect(
       new TextEncoder().encode(buildRuntimeInstructions({ harness: "Claude Code" })).length,
-    ).toBeLessThan(1_050);
+    ).toBeLessThan(600);
   });
 
   it("tells the agent audio embeds like images and video", () => {

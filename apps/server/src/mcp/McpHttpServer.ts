@@ -39,6 +39,7 @@ import * as ThreadHandlers from "./toolkits/thread/handlers.ts";
 import * as ThreadMetadataMcpService from "./ThreadMetadataMcpService.ts";
 import * as McpSessionRegistry from "./McpSessionRegistry.ts";
 import * as PreviewAutomationBroker from "./PreviewAutomationBroker.ts";
+import { CONTROL_ORCHESTRATION_INSTRUCTIONS } from "../provider/ControlOrchestrationInstructions.ts";
 import * as OrchestratorHandlers from "./toolkits/orchestrator/handlers.ts";
 import { OrchestratorToolkit } from "./toolkits/orchestrator/tools.ts";
 import * as PreviewHandlers from "./toolkits/preview/handlers.ts";
@@ -897,6 +898,7 @@ export const layerDeviceToolkit = Layer.mergeAll(
 export const layerMcpTransport = McpServer.layerHttp({
   name: "Control",
   version: packageJson.version,
+  instructions: CONTROL_ORCHESTRATION_INSTRUCTIONS,
   path: "/mcp",
   protocols: [McpProtocol.v2025_06_18],
 }).pipe(Layer.provide(layerMcpAuthMiddleware));

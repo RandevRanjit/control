@@ -4379,6 +4379,48 @@ describe("PreviewManager", () => {
     ),
   );
 
+  effectIt.effect("typing says the owner is at the page once, until they pause", () =>
+    withManager((manager) =>
+      Effect.gen(function* () {
+        let press: (() => void) | undefined;
+        const guest = makeFaviconWebContents();
+        Object.assign(guest.webContents as object, {
+          ipc: {
+            on: (channel: string, listener: (event: unknown, signal: unknown) => void) => {
+              if (channel === "preview:human-input") {
+                press = () => listener({}, { kind: "key", key: "a", code: "KeyA" });
+              }
+            },
+            off: vi.fn(),
+          },
+        });
+        fromId.mockReturnValue(guest.webContents);
+        yield* manager.createTab("tab_typing");
+        yield* manager.registerWebview("tab_typing", 42);
+        const seen: Array<string> = [];
+        yield* manager.subscribeStateChanges((_tabId, state) =>
+          Effect.sync(() => {
+            seen.push(state.controller);
+          }),
+        );
+
+        // Two seconds of keys, each sooner than the pause that ends typing.
+        for (let key = 0; key < 20; key++) {
+          press?.();
+          yield* TestClock.adjust("100 millis");
+        }
+        expect(seen).toEqual(["human"]);
+
+        yield* TestClock.adjust("750 millis");
+        expect(seen).toEqual(["human", "none"]);
+
+        press?.();
+        yield* TestClock.adjust("1 millis");
+        expect(seen).toEqual(["human", "none", "human"]);
+      }),
+    ),
+  );
+
   effectIt.effect("navigates the guest history when the thumb-button ipc fires", () =>
     withManager((manager) =>
       Effect.gen(function* () {

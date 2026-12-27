@@ -1516,17 +1516,25 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
         }),
       );
     };
+    let latestHumanInput = 0;
     const handleHumanInput = Effect.fn("PreviewManager.handleHumanInput")(function* (
       rawSignal?: unknown,
     ) {
-      yield* update(
-        tabId,
-        { controller: "human" },
-        isPreviewInputSignal(rawSignal) && rawSignal.kind === "pointer"
-          ? { x: rawSignal.x, y: rawSignal.y }
-          : undefined,
-      );
+      const input = ++latestHumanInput;
+      const known = (yield* SynchronizedRef.get(tabsRef)).get(tabId)?.controller === "human";
+      const capture = (yield* SynchronizedRef.get(frameCaptureSessionsRef)).get(tabId);
+      // Each update redraws the app around the page. A recording still needs every click's place.
+      if (!known || capture?.consumers.has("recording")) {
+        yield* update(
+          tabId,
+          { controller: "human" },
+          isPreviewInputSignal(rawSignal) && rawSignal.kind === "pointer"
+            ? { x: rawSignal.x, y: rawSignal.y }
+            : undefined,
+        );
+      }
       yield* Effect.sleep(750);
+      if (input !== latestHumanInput) return;
       const tabs = yield* SynchronizedRef.get(tabsRef);
       if (tabs.get(tabId)?.controller === "human") {
         yield* update(tabId, { controller: "none" });

@@ -63,6 +63,8 @@ const ACKNOWLEDGED = new Set([
   "Browser.cancelDownload",
 ]);
 
+const domainOf = (method: string) => method.slice(0, method.indexOf("."));
+
 export function createCdpRelayConnection(
   target: CdpRelayTarget,
   write: (message: string) => void,
@@ -72,13 +74,16 @@ export function createCdpRelayConnection(
   /**
    * Sessions this relay invented. Extra page sessions (Playwright's
    * `newCDPSession`) all reach the one real debugger session, so each gets the
-   * page's events; other ids are the page's own child sessions, such as iframes.
+   * page's events, but only of the domains it has used: a busy page sends hundreds
+   * a second. Other ids are the page's own child sessions, such as iframes.
    */
   const sessions = new Map<string, "browser" | "page">([[PAGE_SESSION_ID, "page"]]);
+  const extraSessionDomains = new Map<string, Set<string>>();
   let sessionSequence = 0;
   const newSession = (kind: "browser" | "page") => {
     const sessionId = `control-preview-${kind}-${++sessionSequence}`;
     sessions.set(sessionId, kind);
+    if (kind === "page") extraSessionDomains.set(sessionId, new Set());
     return sessionId;
   };
   const targetInfo = async () => ({
@@ -136,8 +141,10 @@ export function createCdpRelayConnection(
       }
       case "Target.detachFromTarget": {
         const sessionId = command.params?.["sessionId"];
-        if (typeof sessionId === "string" && sessionId !== PAGE_SESSION_ID)
+        if (typeof sessionId === "string" && sessionId !== PAGE_SESSION_ID) {
           sessions.delete(sessionId);
+          extraSessionDomains.delete(sessionId);
+        }
         return {};
       }
       case "Target.setAutoAttach": {
@@ -159,6 +166,7 @@ export function createCdpRelayConnection(
 
   const pageCommand = (command: CdpCommand): Promise<unknown> => {
     const child = sessions.get(command.sessionId!) === "page" ? undefined : command.sessionId;
+    extraSessionDomains.get(command.sessionId!)?.add(domainOf(command.method));
     // The page itself is already running, but its child frames are not:
     // Playwright auto-attaches with waitForDebuggerOnStart, so Chromium pauses
     // every new cross-site iframe and worker until this reaches it. Swallowing
@@ -217,8 +225,10 @@ export function createCdpRelayConnection(
         send({ method, params, sessionId });
         return;
       }
+      const domain = domainOf(method);
       for (const [id, kind] of sessions)
-        if (kind === "page") send({ method, params, sessionId: id });
+        if (kind === "page" && (extraSessionDomains.get(id)?.has(domain) ?? true))
+          send({ method, params, sessionId: id });
     },
   };
 }

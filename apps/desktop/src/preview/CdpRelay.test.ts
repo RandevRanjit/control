@@ -125,7 +125,7 @@ describe("CDP relay", () => {
 });
 
 describe("CDP relay extra sessions", () => {
-  it("gives a second page session the page's commands and events", async () => {
+  it("gives a second page session the page's commands, and events of the domains it uses", async () => {
     const send = vi.fn(async () => ({}));
     const written: Array<Record<string, unknown>> = [];
     const relay = createCdpRelayConnection(makeTarget(send), (raw) =>
@@ -162,6 +162,11 @@ describe("CDP relay extra sessions", () => {
     written.length = 0;
     relay.event("Page.screencastFrame", { data: "x" }, undefined);
     expect(written.map((m) => m["sessionId"])).toEqual(["control-preview-page", extra]);
+
+    // Playwright's own session watches the network; one that only streams frames need not hear it.
+    written.length = 0;
+    relay.event("Network.dataReceived", {}, undefined);
+    expect(written.map((m) => m["sessionId"])).toEqual(["control-preview-page"]);
   });
 });
 

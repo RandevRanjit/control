@@ -1,5 +1,9 @@
 /**
- * Keyboard and text input for a preview tab's page that never lands outside it.
+ * Commands for a preview tab's page that never land outside it.
+ *
+ * Chromium's CDP reload acts on the outermost page, and a `<webview>` guest sits
+ * inside the app's own, so it would restart the whole app window and every tab
+ * in it. Reloads go to the guest directly.
  *
  * Chromium sends a page's CDP key and text input to whichever frame holds focus
  * in the window. A `<webview>` guest shares that focus with the app around it,
@@ -115,13 +119,18 @@ const evaluate = async (debuggee: Electron.Debugger, expression: string) => {
   return reply.result?.value;
 };
 
-/** Sends one command to the guest's page, keeping key and text input inside it. */
+/** Sends one command to the guest's page, keeping reloads, key and text input inside it. */
 export const sendPageCommand = async (
   webContents: Electron.WebContents,
   debuggee: Electron.Debugger,
   method: string,
   params: Record<string, unknown>,
 ): Promise<unknown> => {
+  if (method === "Page.reload") {
+    if (params["ignoreCache"] === true) webContents.reloadIgnoringCache();
+    else webContents.reload();
+    return {};
+  }
   if (!FOCUS_ROUTED_INPUT.has(method) || webContents.focusedFrame) {
     return debuggee.sendCommand(method, params);
   }

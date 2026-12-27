@@ -19,6 +19,8 @@ const makeGuest = ({
     focusedFrame: focused ? {} : null,
     insertText: vi.fn(async () => {}),
     sendInputEvent: vi.fn(),
+    reload: vi.fn(),
+    reloadIgnoringCache: vi.fn(),
   };
   return {
     webContents,
@@ -34,6 +36,15 @@ const makeGuest = ({
 };
 
 describe("preview guest input", () => {
+  it("reloads the guest's own page, not the app window around it", async () => {
+    const guest = makeGuest({ focused: true });
+    await guest.send("Page.reload", {});
+    expect(guest.webContents.reload).toHaveBeenCalledOnce();
+    await guest.send("Page.reload", { ignoreCache: true });
+    expect(guest.webContents.reloadIgnoringCache).toHaveBeenCalledOnce();
+    expect(guest.sendCommand).not.toHaveBeenCalled();
+  });
+
   it("types into an unfocused guest's own page, not the app's focused field", async () => {
     const guest = makeGuest({ focused: false });
     await guest.send("Input.insertText", { text: "pairing-code" });

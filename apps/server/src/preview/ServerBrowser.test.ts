@@ -1283,7 +1283,10 @@ it.live("the owner's desktop tab is connected only while something needs its pag
         Effect.gen(function* () {
           while (releasedDesktopTabs.length < count) yield* Effect.yieldNow;
         });
-      // Clearing cookies borrows the page; nothing connected before it asked.
+      // The owner browses alone: opening the tab connects nothing.
+      for (let turn = 0; turn < 50; turn++) yield* Effect.promise(() => Promise.resolve());
+      expect(desktopConnections).toEqual([]);
+      // Clearing cookies borrows the page.
       yield* manager.adjust({
         threadId: scope.thread.threadId,
         tabId: opened.tabId,

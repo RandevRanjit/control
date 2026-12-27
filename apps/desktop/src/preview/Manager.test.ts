@@ -2801,7 +2801,7 @@ describe("PreviewManager", () => {
       const lines = yield* Queue.unbounded<string>();
       yield* host.events.pipe(
         Stream.runForEach((line) => Queue.offer(lines, new TextDecoder().decode(line))),
-        Effect.forkScoped,
+        Effect.forkScoped({ startImmediately: true }),
       );
       const nextType = Queue.take(lines).pipe(
         Effect.map((line) => /"type":"(\w+)"/.exec(line)?.[1]),
@@ -2820,10 +2820,31 @@ describe("PreviewManager", () => {
       const manager = yield* PreviewManager.PreviewManager;
       yield* manager.createTab("tab_1", { serverTab });
       yield* manager.registerWebview("tab_1", 42);
+      // The server is not connected to the page, so it hears what it shows from here.
+      expect(yield* nextType).toBe("status");
       // The debugger attaches in the background; the server hears it here.
       expect(yield* nextType).toBe("attached");
       yield* manager.closeTab("tab_1");
       expect(yield* nextType).toBe("detached");
+    }).pipe(Effect.provide(managerLayer()), Effect.scoped),
+  );
+
+  effectIt.effect("still tells the server about a tab after its address bar was used", () =>
+    Effect.gen(function* () {
+      const host = yield* DesktopBrowserHost.DesktopBrowserHost;
+      const lines = yield* Queue.unbounded<string>();
+      yield* host.events.pipe(
+        Stream.runForEach((line) => Queue.offer(lines, new TextDecoder().decode(line))),
+        Effect.forkScoped({ startImmediately: true }),
+      );
+      const manager = yield* PreviewManager.PreviewManager;
+      yield* manager.createTab("tab_1", {
+        serverTab: { threadId: "thread-1", tabId: "server-tab-1" },
+      });
+      yield* manager.navigate("tab_1", "http://localhost:5173/typed");
+      expect(yield* Queue.take(lines)).toContain('"url":"http://localhost:5173/typed"');
+      yield* manager.navigate("tab_1", "http://localhost:5173/again");
+      expect(yield* Queue.take(lines)).toContain('"url":"http://localhost:5173/again"');
     }).pipe(Effect.provide(managerLayer()), Effect.scoped),
   );
 

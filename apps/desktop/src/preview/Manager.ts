@@ -143,6 +143,8 @@ const PICTURE_IN_PICTURE_MIN_WIDTH = 240;
 const PICTURE_IN_PICTURE_MIN_HEIGHT = 160;
 const PICTURE_IN_PICTURE_ASPECT_RATIO_EPSILON = 0.002;
 const MAX_ARTIFACT_SITE_SLUG_LENGTH = 80;
+const MAX_REPORTED_URL_LENGTH = 2048;
+const MAX_REPORTED_TITLE_LENGTH = 512;
 const requestRecordingCaptureExpression = (tabId: string): string =>
   `globalThis[${JSON.stringify(DESKTOP_PREVIEW_RECORDING_CAPTURE_TRIGGER)}]?.(${JSON.stringify(tabId)}) === true`;
 const DEFAULT_ANNOTATION_THEME: DesktopPreviewAnnotationTheme = {
@@ -430,6 +432,12 @@ interface PictureInPictureSession {
   readonly initializationScope: Scope.Closeable;
 }
 
+/** See `initializeControlSession` for why every guest gets one. */
+const OPAQUE_BACKGROUND_COMMAND = [
+  "Emulation.setDefaultBackgroundColorOverride",
+  { color: { r: 255, g: 255, b: 255, a: 1 } },
+] as const;
+
 /** The tab whose frame the next `getDisplayMedia()` request is allowed to capture. */
 interface PendingRecording {
   readonly tabId: string;
@@ -458,6 +466,17 @@ interface BrowserControlSession {
     params: Record<string, unknown>,
   ) => void;
 }
+
+/** A preview's status as the contracts carry it, within their length limits. */
+const toContractNavStatus = (status: Exclude<PreviewNavStatus, { kind: "Idle" }>) => {
+  const page = {
+    url: status.url.slice(0, MAX_REPORTED_URL_LENGTH),
+    title: status.title.slice(0, MAX_REPORTED_TITLE_LENGTH),
+  };
+  return status.kind === "LoadFailed"
+    ? { _tag: status.kind, ...page, code: status.code, description: status.description }
+    : { _tag: status.kind, ...page };
+};
 
 const isRecordingInput = Schema.is(DesktopPreviewRecordingInputSchema);
 
@@ -883,6 +902,14 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     );
 
   const emit = Effect.fn("PreviewManager.emit")(function* (tabId: string, state: PreviewTabState) {
+    // Idle is a tab that has not loaded yet or already closed, and the server knows both.
+    if (state.serverTab && state.navStatus.kind !== "Idle") {
+      browserHost.setStatus(state.serverTab, {
+        navStatus: toContractNavStatus(state.navStatus),
+        canGoBack: state.canGoBack,
+        canGoForward: state.canGoForward,
+      });
+    }
     const listeners = yield* Ref.get(listenersRef);
     yield* Effect.forEach(
       listeners,
@@ -1224,10 +1251,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
             // transparent base until its next load.
             yield* attemptPromise(
               { operation: "initializeDebugger.defaultBackground", webContentsId: wc.id },
-              () =>
-                wcDebugger.sendCommand("Emulation.setDefaultBackgroundColorOverride", {
-                  color: { r: 255, g: 255, b: 255, a: 1 },
-                }),
+              () => wcDebugger.sendCommand(...OPAQUE_BACKGROUND_COMMAND),
             );
             return [
               control,
@@ -2042,6 +2066,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
         audible: current?.audible ?? false,
         controller: current?.controller ?? "none",
         ...(current?.favicon ? { favicon: current.favicon } : {}),
+        ...(current?.serverTab ? { serverTab: current.serverTab } : {}),
         updatedAt,
       };
       return [
@@ -2393,6 +2418,26 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     );
   });
 
+  // Runs synchronously up to its first command, so the server's next connection cannot get in
+  // between the detach and the attach.
+  const resetControlSession = (
+    tabId: string,
+    wc: Electron.WebContents,
+    control: BrowserControlSession,
+  ) =>
+    Effect.gen(function* () {
+      const tab = (yield* SynchronizedRef.get(tabsRef)).get(tabId);
+      yield* attemptPromise(
+        { operation: "resetControlSession", tabId, webContentsId: wc.id },
+        () => {
+          control.debugger.detach();
+          control.debugger.attach("1.3");
+          return control.debugger.sendCommand(...OPAQUE_BACKGROUND_COMMAND);
+        },
+      );
+      if (tab && tab.colorScheme !== "system") yield* applyColorScheme(tabId, wc, tab.colorScheme);
+    }).pipe(Effect.ignore);
+
   // Re-establish the control session after a detach, restoring any
   // color-scheme override the tab carries. The scheme is read after the
   // session attaches so a concurrent setColorScheme is not overwritten with
@@ -2409,7 +2454,11 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
       }
       if (afterAttach.serverTab) {
         yield* listenForAgentPointers;
-        browserHost.attach(afterAttach.serverTab, { webContents: wc, debugger: control.debugger });
+        browserHost.attach(afterAttach.serverTab, {
+          webContents: wc,
+          debugger: control.debugger,
+          reset: () => runFork(resetControlSession(tabId, wc, control)),
+        });
       }
       if (afterAttach.colorScheme !== "system") {
         yield* attemptPromise({ operation: "applyColorScheme", tabId, webContentsId: wc.id }, () =>

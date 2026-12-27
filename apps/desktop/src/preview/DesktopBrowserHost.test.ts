@@ -66,11 +66,16 @@ const makeDebuggee = () => {
     getTitle: () => "Page",
     getUserAgent: () => "Electron",
   });
+  let resets = 0;
   return {
     tab: {
       webContents: webContents as unknown as Electron.WebContents,
       debugger: debuggee as unknown as Electron.Debugger,
+      reset: () => {
+        resets += 1;
+      },
     },
+    resets: () => resets,
     emit: (method: string, params: unknown) => emitter.emit("message", {}, method, params, ""),
     navigate: () => webContents.emit("did-navigate"),
     /** Ids of the commands the debugger received, in order. */
@@ -155,6 +160,48 @@ describe("DesktopBrowserHost", () => {
       expect(yield* takeEvents(host, 2)).toEqual([
         { type: "attached", ...key },
         { type: "shown", ...key, shown: true },
+      ]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("clears the debugger of what the server turned on, once it lets go", () =>
+    Effect.gen(function* () {
+      const host = yield* makeHost;
+      const debuggee = makeDebuggee();
+      host.attach(key, debuggee.tab);
+      const release = host.handleCommandLine(encodeJson({ type: "release", ...key }));
+      // Never driven: nothing to clear.
+      yield* release;
+      expect(debuggee.resets()).toBe(0);
+      yield* command(host, 1, "Network.enable");
+      yield* release;
+      expect(debuggee.resets()).toBe(1);
+      // A backend that died never released its tabs; the next one starts them clean.
+      yield* command(host, 2, "Network.enable");
+      yield* takeEvents(host, 1);
+      expect(debuggee.resets()).toBe(2);
+    }),
+  );
+
+  it.effect("tells the server what a tab shows, once per change", () =>
+    Effect.gen(function* () {
+      const host = yield* makeHost;
+      const reader = yield* takeEvents(host, 3).pipe(Effect.forkScoped);
+      yield* Effect.yieldNow;
+      const status = (title: string) =>
+        ({
+          navStatus: { _tag: "Success", url: "https://example.com/", title },
+          canGoBack: false,
+          canGoForward: false,
+        }) as const;
+      host.attach(key, makeDebuggee().tab);
+      host.setStatus(key, status("One"));
+      host.setStatus(key, status("One"));
+      host.setStatus(key, { ...status("One"), canGoBack: true });
+      expect(yield* Fiber.join(reader)).toEqual([
+        { type: "attached", ...key },
+        { type: "status", ...key, ...status("One") },
+        { type: "status", ...key, ...status("One"), canGoBack: true },
       ]);
     }).pipe(Effect.scoped),
   );

@@ -13,10 +13,12 @@ import {
   DesktopBrowserCommand,
   DesktopBrowserEvent,
   type DesktopBrowserEvent as DesktopBrowserEventType,
+  type PreviewNavStatus,
 } from "@control/contracts";
 import * as Context from "effect/Context";
 import * as NodePath from "node:path";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
@@ -40,6 +42,15 @@ export interface DesktopBrowserTabKey {
 export interface DesktopBrowserTabDebugger {
   readonly webContents: Electron.WebContents;
   readonly debugger: Electron.Debugger;
+  /** Starts the debugger afresh, ending every domain, script and override the server turned on. */
+  readonly reset: () => void;
+}
+
+/** What a tab's page shows, as the server publishes it to every client. */
+export interface DesktopBrowserTabStatus {
+  readonly navStatus: PreviewNavStatus;
+  readonly canGoBack: boolean;
+  readonly canGoForward: boolean;
 }
 
 const keyOf = ({ threadId, tabId }: DesktopBrowserTabKey) => `${threadId}\u0000${tabId}`;
@@ -79,6 +90,8 @@ export class DesktopBrowserHost extends Context.Service<
     readonly detach: (key: DesktopBrowserTabKey) => void;
     /** Whether the owner can see a server tab's pane; kept across attaches. */
     readonly setShown: (key: DesktopBrowserTabKey, shown: boolean) => void;
+    /** Tells the server what a server tab's page shows, when it changed. */
+    readonly setStatus: (key: DesktopBrowserTabKey, status: DesktopBrowserTabStatus) => void;
     /** Points a server tab's download at the server; false for any other download. */
     readonly placeDownload: (source: Electron.WebContents, item: Electron.DownloadItem) => boolean;
     /** The agent's cursor positions for attached tabs, keyed by their server tab. */
@@ -104,6 +117,8 @@ export const make = Effect.gen(function* () {
   const tabs = new Map<string, AttachedTab>();
   /** Server tabs whose pane the owner can see, attached or not. */
   const shownTabs = new Set<string>();
+  /** The status each tab last sent. */
+  const sentStatuses = new Map<string, DesktopBrowserTabStatus>();
   const emit = (event: DesktopBrowserEventType) => runFork(PubSub.publish(outbox, event));
 
   const nextScreenshot = (tab: AttachedTab) => {
@@ -140,6 +155,13 @@ export const make = Effect.gen(function* () {
       if (tab.screenshotTurn === null) start();
       else tab.waitingScreenshots.push(start);
     });
+
+  /** Ends the server's connection to a tab, whose domains would otherwise keep sending events. */
+  const releaseRelay = (tab: AttachedTab) => {
+    if (tab.relay === null) return;
+    tab.relay = null;
+    tab.debuggee.reset();
+  };
 
   const relayFor = (tab: AttachedTab) => {
     if (tab.relay) return tab.relay;
@@ -196,6 +218,7 @@ export const make = Effect.gen(function* () {
     const tab = tabs.get(id);
     if (!tab) return;
     tabs.delete(id);
+    sentStatuses.delete(id);
     tab.relay = null;
     tab.debuggee.debugger.off("message", tab.onMessage);
     tab.debuggee.webContents.off("did-navigate", tab.onNewDocument);
@@ -242,6 +265,13 @@ export const make = Effect.gen(function* () {
     if (tabs.has(id)) emit({ type: "shown", ...key, shown });
   };
 
+  const setStatus = (key: DesktopBrowserTabKey, status: DesktopBrowserTabStatus) => {
+    const id = keyOf(key);
+    if (Equal.equals(sentStatuses.get(id), status)) return;
+    sentStatuses.set(id, status);
+    emit({ type: "status", ...key, ...status });
+  };
+
   const handleCommandLine = (line: string) =>
     Effect.sync(() => {
       const command = decodeCommand(line);
@@ -273,7 +303,7 @@ export const make = Effect.gen(function* () {
       }
       if (command.value.type === "release") {
         // A new server connection starts with a fresh relay and fresh sessions.
-        tab.relay = null;
+        releaseRelay(tab);
         return;
       }
       relayFor(tab).receive(command.value.message);
@@ -284,7 +314,7 @@ export const make = Effect.gen(function* () {
     Effect.forEach(
       [...tabs.values()],
       (tab) => {
-        tab.relay = null;
+        releaseRelay(tab);
         return PubSub.publish(outbox, { type: "attached", ...tab.key }).pipe(
           Effect.andThen(
             shownTabs.has(keyOf(tab.key))
@@ -311,6 +341,7 @@ export const make = Effect.gen(function* () {
     attach,
     detach,
     setShown,
+    setStatus,
     placeDownload,
   });
 });

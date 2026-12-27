@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import { TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { PreviewNavStatus } from "./preview.ts";
 
 /**
  * The desktop app renders browser tabs for the server it launched, and the
@@ -25,6 +26,14 @@ export const DesktopBrowserEvent = Schema.Union([
   Schema.Struct({ type: Schema.Literal("detached"), ...TabKey }),
   /** The owner can see its pane, or no longer can (pane closed, other tab, window hidden). */
   Schema.Struct({ type: Schema.Literal("shown"), ...TabKey, shown: Schema.Boolean }),
+  /** What its page shows changed. The server is not connected to a page only the owner uses. */
+  Schema.Struct({
+    type: Schema.Literal("status"),
+    ...TabKey,
+    navStatus: PreviewNavStatus,
+    canGoBack: Schema.Boolean,
+    canGoForward: Schema.Boolean,
+  }),
   /** One CDP message from the tab's relay. */
   Schema.Struct({ type: Schema.Literal("cdp"), ...TabKey, message: Schema.String }),
   /** The answer to a `login` command; no `login` when none is saved or the site turned it down. */

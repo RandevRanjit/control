@@ -190,6 +190,8 @@ const desktopRenders = (tabId: string) => {
   }
   return desktopTabs.has(tabId);
 };
+/** What the desktop says its tabs show; the channel's statuses stream emits them. */
+const desktopStatuses = new NodeEvents.EventEmitter();
 const releasedDesktopTabs: Array<string> = [];
 const desktopConnections: Array<{ endpoint: string; context: ReturnType<typeof makeContext> }> = [];
 const testThread = {
@@ -247,6 +249,17 @@ const dependencies = Layer.mergeAll(
           return onChange;
         }),
         (onChange) => Effect.sync(() => desktopShownChanges.off("change", onChange)),
+      ),
+    ),
+    statuses: Stream.callback<DesktopChannel.DesktopTabStatus>((queue) =>
+      Effect.acquireRelease(
+        Effect.sync(() => {
+          const onStatus = (status: DesktopChannel.DesktopTabStatus) =>
+            Queue.offerUnsafe(queue, status);
+          desktopStatuses.on("status", onStatus);
+          return onStatus;
+        }),
+        (onStatus) => Effect.sync(() => desktopStatuses.off("status", onStatus)),
       ),
     ),
     endpoint: (key) =>
@@ -1207,6 +1220,100 @@ it.live("drives the desktop's own page for a tab the desktop renders", () =>
       while (releasedDesktopTabs.length === 0) yield* Effect.yieldNow;
       expect(releasedDesktopTabs).toEqual([opened.tabId]);
       expect(page.close).not.toHaveBeenCalled();
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+it.live("the owner's desktop tab is connected only while something needs its page", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const browser = yield* ServerBrowser.ServerBrowser;
+      const broker = yield* Broker.PreviewAutomationBroker;
+      const manager = yield* Manager.PreviewManager;
+      yield* Effect.yieldNow;
+      desktopRendersNext = true;
+      const opened = yield* manager.open({ threadId: scope.thread.threadId, runtime: "server" });
+      const released = (count: number) =>
+        Effect.gen(function* () {
+          while (releasedDesktopTabs.length < count) yield* Effect.yieldNow;
+        });
+      // Clearing cookies borrows the page; nothing connected before it asked.
+      yield* manager.adjust({
+        threadId: scope.thread.threadId,
+        tabId: opened.tabId,
+        clear: "cookies",
+      });
+      yield* released(1);
+      expect(desktopConnections).toHaveLength(1);
+      expect(desktopConnections[0]!.context.sessions[0]!.send).toHaveBeenCalledWith(
+        "Network.clearBrowserCookies",
+      );
+      // One viewer leaving keeps it for the other.
+      const [first, second] = [yield* Scope.make(), yield* Scope.make()];
+      yield* browser.attachViewer(viewerInput(opened.tabId, true)).pipe(Scope.provide(first));
+      yield* browser.attachViewer(viewerInput(opened.tabId, false)).pipe(Scope.provide(second));
+      yield* Scope.close(first, Exit.void);
+      expect(releasedDesktopTabs).toHaveLength(1);
+      yield* Scope.close(second, Exit.void);
+      yield* released(2);
+      expect(desktopConnections).toHaveLength(2);
+      // An agent is turned away from the owner's tab and leaves no connection behind.
+      const refused = yield* Effect.exit(
+        broker.invoke({
+          scope,
+          tabId: PreviewTabId.make(opened.tabId),
+          operation: "evaluate",
+          input: { expression: "1" },
+        }),
+      );
+      expect(Exit.isFailure(refused)).toBe(true);
+      yield* released(3);
+      const reused = yield* Effect.exit(
+        broker.invoke({
+          scope,
+          tabId: PreviewTabId.make(opened.tabId),
+          operation: "open",
+          input: { show: false },
+        }),
+      );
+      expect(Exit.isFailure(reused)).toBe(true);
+      yield* released(4);
+      const { sessions } = yield* manager.list({ threadId: scope.thread.threadId });
+      expect(sessions.map((session) => session.tabId)).toEqual([opened.tabId]);
+      expect(contexts).toEqual([]);
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+it.live("a desktop tab shows what the desktop says it shows", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      yield* ServerBrowser.ServerBrowser;
+      const manager = yield* Manager.PreviewManager;
+      yield* Effect.yieldNow;
+      desktopRendersNext = true;
+      const { tabId } = yield* manager.open({
+        threadId: scope.thread.threadId,
+        runtime: "server",
+        url: "http://localhost:5173/",
+      });
+      while (desktopStatuses.listenerCount("status") === 0) yield* Effect.yieldNow;
+      const navStatus = {
+        _tag: "Success",
+        url: "http://localhost:5173/two",
+        title: "Two",
+      } as const;
+      desktopStatuses.emit("status", {
+        key: { threadId: scope.thread.threadId, tabId },
+        navStatus,
+        canGoBack: true,
+        canGoForward: false,
+      });
+      const current = manager
+        .list({ threadId: scope.thread.threadId })
+        .pipe(Effect.map(({ sessions }) => sessions[0]!));
+      while ((yield* current).navStatus._tag !== "Success") yield* Effect.yieldNow;
+      expect(yield* current).toMatchObject({ navStatus, canGoBack: true, canGoForward: false });
     }),
   ).pipe(Effect.provide(layer)),
 );

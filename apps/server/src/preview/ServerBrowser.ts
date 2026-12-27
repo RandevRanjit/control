@@ -282,6 +282,8 @@ interface ServerTab {
   /** The agent's latest request on this tab; idle agent tabs close. */
   usedAt: number;
   readonly viewers: Set<ViewerState>;
+  /** Viewers and requests using the page now; see `borrowTab`. */
+  borrowers: number;
   readonly consoleEntries: Array<PreviewAutomationConsoleEntry>;
   readonly networkEntries: Array<PreviewAutomationNetworkEntry>;
   readonly actionTimeline: Array<PreviewAutomationActionEvent>;
@@ -520,6 +522,8 @@ const make = Effect.gen(function* () {
   };
 
   const report = (tab: ServerTab, navStatus: PreviewNavStatus) => {
+    // The desktop reports its own tabs, connected or not.
+    if (tab.desktop) return;
     void tab.cdp
       .send("Page.getNavigationHistory")
       .catch(() => null)
@@ -686,6 +690,31 @@ const make = Effect.gen(function* () {
   };
 
   /**
+   * Runs work on a tab's page. A connection makes the desktop send every request, log line and
+   * frame of the page here, and makes its frames and workers wait for this server to start, so
+   * the owner's own tab keeps one only while something borrows it. An agent's tab stays connected.
+   */
+  const borrowTab = async <A>(tab: ServerTab, use: () => Promise<A>): Promise<A> => {
+    tab.borrowers += 1;
+    try {
+      return await use();
+    } finally {
+      returnTab(tab);
+    }
+  };
+  const returnTab = (tab: ServerTab) => {
+    tab.borrowers -= 1;
+    // Downloads are deleted with the connection, and a viewer may still fetch one.
+    if (
+      tab.desktop &&
+      tab.control.agentId === null &&
+      tab.borrowers === 0 &&
+      tab.downloads.length === 0
+    )
+      dropTab(tab, false);
+  };
+
+  /**
    * With a desktop app attached, every tab of this server renders there, so a
    * new tab waits for its `<webview>` instead of launching headless.
    */
@@ -782,6 +811,7 @@ const make = Effect.gen(function* () {
       createdAt: Date.now(),
       usedAt: Date.now(),
       viewers: new Set(),
+      borrowers: 0,
       consoleEntries: [],
       networkEntries: [],
       actionTimeline: [],
@@ -1134,6 +1164,17 @@ const make = Effect.gen(function* () {
         catch: (cause) => (isTabNotFound(cause) ? cause : new ServerBrowserLaunchError({ cause })),
       });
     });
+
+  /**
+   * A tab's page for a request, connecting to the owner's desktop page if need be. Undefined
+   * while the desktop holds the page back, as DevTools does: waiting for it would end in the
+   * tab running headless.
+   */
+  const reachTab = async (threadId: string, tabId: string) =>
+    tabs.get(tabKey(threadId, tabId)) ??
+    (Effect.runSync(desktopChannel.isAttached({ threadId, tabId }))
+      ? Effect.runPromise(findTab(threadId, tabId).pipe(Effect.orElseSucceed(constVoid)))
+      : undefined);
 
   const atTabLimit = (agentSessionId: string) =>
     tabs.size + pendingTabs.size >= SERVER_TAB_LIMIT ||
@@ -1507,10 +1548,12 @@ const make = Effect.gen(function* () {
       );
     }
     if (tab.control.agentId !== request.agentSessionId)
-      throw new BrowserControlInterrupted(
-        "This tab is the owner's, not an agent's. Open your own tab.",
-        "agentMismatch",
-      );
+      return borrowTab(tab, async () => {
+        throw new BrowserControlInterrupted(
+          "This tab is the owner's, not an agent's. Open your own tab.",
+          "agentMismatch",
+        );
+      });
     return tab;
   };
 
@@ -1526,13 +1569,14 @@ const make = Effect.gen(function* () {
   const runOperation = async (request: PreviewAutomationRequest): Promise<unknown> => {
     const input = request.input;
     switch (request.operation) {
-      case "status":
-        return statusWithTitle(
+      case "status": {
+        const tab =
           request.tabId === undefined
             ? latestThreadTab(request.threadId, request.agentSessionId)
-            : tabs.get(tabKey(request.threadId, request.tabId)),
-          request.agentSessionId,
-        );
+            : await reachTab(request.threadId, request.tabId);
+        if (!tab) return statusWithTitle(undefined);
+        return borrowTab(tab, () => statusWithTitle(tab, request.agentSessionId));
+      }
       case "open": {
         if (!request.agentSessionId)
           throw new BrowserControlInterrupted(
@@ -1587,35 +1631,38 @@ const make = Effect.gen(function* () {
             "A browser dialog is pending. Read preview_status and use preview_dialog first.",
             "dialogPending",
           );
-        return tab.control.agent(request.agentSessionId, async () => {
-          if (tab.dialog)
-            throw new BrowserControlInterrupted(
-              "A browser dialog is pending. Read preview_status and use preview_dialog first.",
-              "dialogPending",
-            );
-          if (existing) {
-            if (url) await navigate(tab, url, "load", navigationTimeout);
-          } else {
-            // Await the original navigation failure even though background creation keeps the tab.
-            await tab.initialNavigation;
-          }
-          const reveal = open.open ?? open.show;
-          if (reveal !== false) {
-            await Effect.runPromise(
-              manager.requestReveal({
-                threadId: tab.threadId,
-                tabId: tab.tabId,
-                force: reveal === true,
-              }),
-            );
-          }
-          if (!existing && url) {
-            await tab.page
-              .waitForLoadState("load", { timeout: navigationTimeout })
-              .catch(constVoid);
-          }
-          return statusWithTitle(tab, request.agentSessionId);
-        });
+        const agentSessionId = request.agentSessionId;
+        return borrowTab(tab, () =>
+          tab.control.agent(agentSessionId, async () => {
+            if (tab.dialog)
+              throw new BrowserControlInterrupted(
+                "A browser dialog is pending. Read preview_status and use preview_dialog first.",
+                "dialogPending",
+              );
+            if (existing) {
+              if (url) await navigate(tab, url, "load", navigationTimeout);
+            } else {
+              // Await the original navigation failure even though background creation keeps the tab.
+              await tab.initialNavigation;
+            }
+            const reveal = open.open ?? open.show;
+            if (reveal !== false) {
+              await Effect.runPromise(
+                manager.requestReveal({
+                  threadId: tab.threadId,
+                  tabId: tab.tabId,
+                  force: reveal === true,
+                }),
+              );
+            }
+            if (!existing && url) {
+              await tab.page
+                .waitForLoadState("load", { timeout: navigationTimeout })
+                .catch(constVoid);
+            }
+            return statusWithTitle(tab, request.agentSessionId);
+          }),
+        );
       }
       case "recordingStop": {
         if (
@@ -1799,11 +1846,23 @@ const make = Effect.gen(function* () {
   const mirrorManagerEvent = (event: PreviewEvent) =>
     Effect.promise(async () => {
       if (event.type === "opened" && event.snapshot.runtime === "server") {
-        await ensureTab(event.snapshot).catch(constVoid);
+        const { snapshot } = event;
+        // The owner's own tab, on the desktop, is left alone until something borrows its page.
+        if (
+          snapshot.automationOwner === undefined &&
+          !adoptedPages.has(tabKey(snapshot.threadId, snapshot.tabId)) &&
+          (await desktopRenders(snapshot))
+        )
+          return;
+        await ensureTab(snapshot).catch(constVoid);
         return;
       }
       const key = tabKey(event.threadId, event.tabId);
-      const tab = tabs.get(key);
+      const tab =
+        tabs.get(key) ??
+        (event.type === "resized" && event.request
+          ? await reachTab(event.threadId, event.tabId)
+          : undefined);
       if (event.type === "closed" && !tab && pendingTabs.has(key)) closedPendingTabs.add(key);
       if (!tab) return;
       if (event.type === "closed") {
@@ -1814,8 +1873,8 @@ const make = Effect.gen(function* () {
       }
       // Any client or agent may change these; the page follows what was published.
       if (event.type === "resized") {
-        await tab.control
-          .system(async () => {
+        await borrowTab(tab, () =>
+          tab.control.system(async () => {
             if (
               !viewportSettingsEqual(event.snapshot.viewport ?? FILL_PREVIEW_VIEWPORT, tab.setting)
             ) {
@@ -1826,10 +1885,10 @@ const make = Effect.gen(function* () {
             if (request?.clear === "cookies") await tab.cdp.send("Network.clearBrowserCookies");
             if (request?.clear === "cache") await tab.cdp.send("Network.clearBrowserCache");
             if (request?.hardReload) await tab.cdp.send("Page.reload", { ignoreCache: true });
-          })
-          .catch((cause: unknown) =>
-            runFork(Effect.logWarning("server preview could not apply a tab setting", { cause })),
-          );
+          }),
+        ).catch((cause: unknown) =>
+          runFork(Effect.logWarning("server preview could not apply a tab setting", { cause })),
+        );
       }
     });
 
@@ -1984,7 +2043,12 @@ const make = Effect.gen(function* () {
 
   const attachViewer: ServerBrowser["Service"]["attachViewer"] = (input) =>
     Effect.gen(function* () {
-      const tab = yield* findTab(input.threadId, input.tabId);
+      const tab = yield* Effect.acquireRelease(
+        findTab(input.threadId, input.tabId).pipe(
+          Effect.tap((found) => Effect.sync(() => (found.borrowers += 1))),
+        ),
+        (borrowed) => Effect.sync(() => returnTab(borrowed)),
+      );
       const output = yield* Queue.make<ServerBrowserViewerOutput>({
         capacity: VIEWER_OUTPUT_LIMIT,
         strategy: "dropping",
@@ -2209,6 +2273,19 @@ const make = Effect.gen(function* () {
         const tab = tabs.get(tabKey(key.threadId, key.tabId));
         if (tab?.desktop) dropTab(tab, false);
       }),
+    ),
+    Effect.forkScoped,
+  );
+  yield* desktopChannel.statuses.pipe(
+    Stream.runForEach(({ key, ...status }) =>
+      manager
+        .reportStatus({
+          ...status,
+          threadId: ThreadId.make(key.threadId),
+          tabId: key.tabId,
+          serverControlled: true,
+        })
+        .pipe(Effect.ignore),
     ),
     Effect.forkScoped,
   );

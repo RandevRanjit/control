@@ -12,6 +12,7 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
@@ -133,6 +134,24 @@ it.layer(NodeServices.layer)("DesktopBrowserChannel", (it) => {
       ]);
       yield* readAll(detached);
       expect(yield* detached.isShown(key)).toBe(false);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("passes on what the desktop's tabs show", () =>
+    Effect.gen(function* () {
+      let pipes = { inbound: -1, commandsPath: "" };
+      const channel = yield* channelOver([], (opened) => (pipes = opened));
+      const status = {
+        navStatus: { _tag: "Success", url: "https://example.com/", title: "Example" },
+        canGoBack: true,
+        canGoForward: false,
+      };
+      const first = yield* channel.statuses.pipe(
+        Stream.runHead,
+        Effect.forkScoped({ startImmediately: true }),
+      );
+      NodeFS.writeSync(pipes.inbound, `${JSON.stringify({ type: "status", ...key, ...status })}\n`);
+      expect(yield* Fiber.join(first)).toEqual(Option.some({ key, ...status }));
     }).pipe(Effect.scoped),
   );
 

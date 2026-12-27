@@ -13,6 +13,7 @@ import {
   DesktopBrowserCommand,
   DesktopBrowserEvent,
   type DesktopBrowserCommand as DesktopBrowserCommandType,
+  type PreviewNavStatus,
 } from "@control/contracts";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
@@ -45,6 +46,13 @@ export interface DesktopTabKey {
 
 const keyOf = ({ threadId, tabId }: DesktopTabKey) => `${threadId}\u0000${tabId}`;
 
+export interface DesktopTabStatus {
+  readonly key: DesktopTabKey;
+  readonly navStatus: PreviewNavStatus;
+  readonly canGoBack: boolean;
+  readonly canGoForward: boolean;
+}
+
 export interface SavedLogin {
   readonly username: string;
   readonly password: string;
@@ -69,6 +77,8 @@ export class DesktopBrowserChannel extends Context.Service<
     readonly isShown: (key: DesktopTabKey) => Effect.Effect<boolean>;
     /** Tabs whose shown state changed, a detach included. */
     readonly shownChanges: Stream.Stream<DesktopTabKey>;
+    /** What the desktop's tabs show, as it changes. */
+    readonly statuses: Stream.Stream<DesktopTabStatus>;
     /**
      * A one-connection CDP endpoint for an attached tab. Closing the scope
      * releases the tab on the desktop and stops the endpoint.
@@ -96,6 +106,7 @@ const make = Effect.gen(function* () {
   const attachedTabs = new Set<string>();
   const shownTabs = new Set<string>();
   const shownChanges = yield* PubSub.unbounded<DesktopTabKey>();
+  const statuses = yield* PubSub.unbounded<DesktopTabStatus>();
   /** CDP frames from the desktop, per tab, for the endpoint connected to it. */
   const inbound = new Map<string, Queue.Queue<string>>();
   const writeLock = yield* Semaphore.make(1);
@@ -110,6 +121,7 @@ const make = Effect.gen(function* () {
       isAttached: () => Effect.succeed(false),
       isShown: () => Effect.succeed(false),
       shownChanges: Stream.empty,
+      statuses: Stream.empty,
       endpoint: () => Effect.die("No desktop app is attached to this server."),
       savedLogin: () => Effect.succeedNone,
       pointer: () => Effect.void,
@@ -169,6 +181,10 @@ const make = Effect.gen(function* () {
           if (event.shown) shownTabs.add(id);
           else shownTabs.delete(id);
           return PubSub.publish(shownChanges, key);
+        case "status": {
+          const { navStatus, canGoBack, canGoForward } = event;
+          return PubSub.publish(statuses, { key, navStatus, canGoBack, canGoForward });
+        }
       }
     }),
     Effect.catchCause((cause) => Effect.logWarning("desktop browser channel stopped", { cause })),
@@ -258,6 +274,7 @@ const make = Effect.gen(function* () {
     isAttached: (key) => Effect.sync(() => attachedTabs.has(keyOf(key))),
     isShown: (key) => Effect.sync(() => shownTabs.has(keyOf(key))),
     shownChanges: Stream.fromPubSub(shownChanges),
+    statuses: Stream.fromPubSub(statuses),
     endpoint,
     savedLogin: (origin) =>
       Effect.suspend(() => {

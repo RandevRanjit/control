@@ -4335,6 +4335,50 @@ describe("PreviewManager", () => {
     ),
   );
 
+  effectIt.effect("Back leads to a page, never to the blank one a tab starts on", () =>
+    withManager((manager) =>
+      Effect.gen(function* () {
+        const guest = makeFaviconWebContents({ url: "about:blank" });
+        let urls = ["about:blank"];
+        const visit = (url: string) => {
+          urls = [...urls, url];
+          guest.setUrl(url);
+          guest.listeners.get("did-navigate")?.();
+        };
+        Object.assign(guest.webContents as object, {
+          navigationHistory: {
+            getEntryAtIndex: (index: number) => ({ url: urls[index], title: "" }),
+            removeEntryAtIndex: (index: number) => {
+              urls = urls.filter((_url, at) => at !== index);
+              return true;
+            },
+            canGoBack: () => urls.length > 1,
+            canGoForward: () => false,
+          },
+        });
+        fromId.mockReturnValue(guest.webContents);
+        const seen: Array<readonly [string, boolean]> = [];
+        yield* manager.subscribeStateChanges((_tabId, state) =>
+          Effect.sync(() => {
+            if (state.navStatus.kind === "Success") {
+              seen.push([state.navStatus.url, state.canGoBack]);
+            }
+          }),
+        );
+        yield* manager.createTab("tab_start");
+        yield* manager.registerWebview("tab_start", 42);
+
+        visit("https://one.example/");
+        yield* settle(() => seen.length >= 1);
+        expect(seen.at(-1)).toEqual(["https://one.example/", false]);
+
+        visit("https://two.example/");
+        yield* settle(() => seen.at(-1)?.[0] === "https://two.example/");
+        expect(seen.at(-1)).toEqual(["https://two.example/", true]);
+      }),
+    ),
+  );
+
   effectIt.effect("navigates the guest history when the thumb-button ipc fires", () =>
     withManager((manager) =>
       Effect.gen(function* () {

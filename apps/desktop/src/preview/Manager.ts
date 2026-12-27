@@ -1299,6 +1299,16 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     return { kind: "Success", url, title };
   };
 
+  /** Every guest starts on a blank page, which is nowhere to go back to. */
+  const forgetBlankStart = ({ navigationHistory }: Electron.WebContents) => {
+    if (
+      navigationHistory.canGoBack() &&
+      navigationHistory.getEntryAtIndex(0)?.url === "about:blank"
+    ) {
+      navigationHistory.removeEntryAtIndex(0);
+    }
+  };
+
   const attachListeners = Effect.fn("PreviewManager.attachListeners")(function* (
     tabId: string,
     wc: Electron.WebContents,
@@ -1324,6 +1334,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     ) {
       if (wc.isDestroyed()) return;
       const computedNavStatus = computeNavStatus(wc);
+      forgetBlankStart(wc);
       const canGoBack = wc.navigationHistory.canGoBack();
       const canGoForward = wc.navigationHistory.canGoForward();
       const updatedAt = yield* currentIso;

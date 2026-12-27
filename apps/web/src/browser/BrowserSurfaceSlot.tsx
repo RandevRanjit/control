@@ -29,10 +29,19 @@ export function BrowserSurfaceSlot(props: {
   useLayoutEffect(() => {
     const element = elementRef.current;
     if (!element) return;
+    const panel = element.closest('[data-preview-panel-mode="inline"]');
     let lease = acquireBrowserSurface(tabId, fitSourceContent);
+    const slide = { frame: 0, shown: false };
     const update = () => {
+      cancelAnimationFrame(slide.frame);
       const rect = element.getBoundingClientRect();
       const presentation = presentationRef.current;
+      // A sliding panel carries the slot along without resizing it, so the page follows each
+      // frame, and stays on a closing panel until it has gone.
+      const sliding = panel !== null && panel.getAnimations().length > 0;
+      if (sliding) slide.frame = requestAnimationFrame(update);
+      slide.shown =
+        (presentation.visible || (sliding && slide.shown)) && rect.width > 0 && rect.height > 0;
       const presented = lease.present(
         {
           x: Math.round(rect.x),
@@ -40,7 +49,7 @@ export function BrowserSurfaceSlot(props: {
           width: Math.max(1, Math.round(rect.width)),
           height: Math.max(1, Math.round(rect.height)),
         },
-        presentation.visible && rect.width > 0 && rect.height > 0,
+        slide.shown,
         presentation.cornerRadius,
         presentation.zIndex,
       );
@@ -66,11 +75,11 @@ export function BrowserSurfaceSlot(props: {
     observer.observe(element);
     // Inline panels animate their outer width while keeping the content at
     // full width. The slot moves without resizing, so measure on shell resizes too.
-    const panel = element.closest('[data-preview-panel-mode="inline"]');
     if (panel) observer.observe(panel);
     window.addEventListener("resize", update);
     window.addEventListener("scroll", update, true);
     return () => {
+      cancelAnimationFrame(slide.frame);
       observer.disconnect();
       window.removeEventListener("resize", update);
       window.removeEventListener("scroll", update, true);

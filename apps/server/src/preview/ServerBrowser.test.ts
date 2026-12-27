@@ -966,6 +966,52 @@ it.live("a page download is saved, offered to the controller, and listed for the
   ).pipe(Effect.provide(layer)),
 );
 
+it.live(
+  "a link that downloads leaves the page it was on, not one that never finishes loading",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { tabId } = yield* ready;
+        const manager = yield* Manager.PreviewManager;
+        const page = contexts[0]!.page;
+        yield* Effect.promise(() => page.goto("https://example.test/downloads"));
+        const status = manager
+          .list({ threadId: scope.thread.threadId })
+          .pipe(
+            Effect.map(
+              ({ sessions }) => sessions.find((session) => session.tabId === tabId)?.navStatus,
+            ),
+          );
+        const settles = (expected: unknown) =>
+          Effect.gen(function* () {
+            for (let turn = 0; turn < 50; turn++) yield* Effect.promise(() => Promise.resolve());
+            expect(yield* status).toMatchObject(expected as object);
+          });
+        const navigation = (url: string) => ({
+          url: () => url,
+          method: () => "GET",
+          isNavigationRequest: () => true,
+          frame: () => page.mainFrame(),
+          failure: () => ({ errorText: "net::ERR_ABORTED" }),
+        });
+
+        const download = navigation("https://example.test/report.csv");
+        page.emit("request", download);
+        yield* settles({ _tag: "Loading", url: "https://example.test/report.csv" });
+        page.emit("requestfailed", download);
+        yield* settles({ _tag: "Success", url: "https://example.test/downloads" });
+
+        // A load that another one replaced is aborted too, and the new one is still under way.
+        const replaced = navigation("https://example.test/slow");
+        const next = navigation("https://example.test/next");
+        page.emit("request", replaced);
+        page.emit("request", next);
+        page.emit("requestfailed", replaced);
+        yield* settles({ _tag: "Loading", url: "https://example.test/next" });
+      }).pipe(Effect.provide(layer)),
+    ),
+);
+
 it.live("a page's file picker goes to the controller and takes its uploaded files", () =>
   Effect.scoped(
     Effect.gen(function* () {

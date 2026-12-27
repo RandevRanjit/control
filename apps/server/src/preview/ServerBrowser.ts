@@ -840,8 +840,10 @@ const make = Effect.gen(function* () {
     await applyRendering(tab, snapshot);
     const isMainNavigation = (request: { isNavigationRequest(): boolean; frame(): unknown }) =>
       request.isNavigationRequest() && request.frame() === page.mainFrame();
+    let navigation: unknown = null;
     page.on("request", (request) => {
       if (!isMainNavigation(request)) return;
+      navigation = request;
       tab.loading = true;
       report(tab, { _tag: "Loading", url: request.url().slice(0, 2048), title: "" });
     });
@@ -863,8 +865,14 @@ const make = Effect.gen(function* () {
         errorText,
         timestamp: new Date().toISOString(),
       });
-      if (!isMainNavigation(request) || errorText.includes("ERR_ABORTED")) return;
+      // A load that another one replaced has nothing to say about the tab.
+      if (request !== navigation) return;
       tab.loading = false;
+      // A download or a stopped load leaves the page that was there, and no load event follows.
+      if (errorText.includes("ERR_ABORTED")) {
+        void reportLoaded(tab);
+        return;
+      }
       const { code, description } = ServerBrowserPage.parseNetError(errorText);
       report(tab, {
         _tag: "LoadFailed",

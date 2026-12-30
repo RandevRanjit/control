@@ -40,6 +40,49 @@ export function autoCompactCommand(
   };
 }
 
+/** Over twice the longest of the owner's 182 finished compactions (139 s, to 27 Dec 2026). */
+const COMPACTION_STALL_MINUTES = 5;
+
+/**
+ * Stops a /compact turn that stalled, the owner's or CONTROL's. It is a plain
+ * interrupt, without the Stop button's `holdQueue`, so the message waiting
+ * behind the compaction then sends.
+ */
+function stalledCompactionCommand(
+  stalled: ProjectionStore.ProjectionStalledCompaction,
+): OrchestrationV2Command {
+  return {
+    type: "run.interrupt",
+    commandId: CommandId.make(`compact-stall:${stalled.runId}`),
+    threadId: stalled.threadId,
+    runId: stalled.runId,
+    reason: `Compaction stalled for ${COMPACTION_STALL_MINUTES} minutes`,
+  };
+}
+
+const makeStallSweep = Effect.gen(function* () {
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const threads = yield* ThreadManagement.ThreadManagementService;
+  return Effect.fn("AutoCompactWorker.stallSweep")(function* () {
+    const stalled = yield* projections.getStalledCompactions({
+      startedBefore: DateTime.subtractDuration(
+        yield* DateTime.now,
+        Duration.minutes(COMPACTION_STALL_MINUTES),
+      ),
+    });
+    for (const entry of stalled) {
+      yield* threads.dispatch(stalledCompactionCommand(entry)).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("orchestration-v2.compact-stall.dispatch-failed", {
+            threadId: entry.threadId,
+            cause,
+          }),
+        ),
+      );
+    }
+  });
+});
+
 const makeSweep = Effect.gen(function* () {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const threads = yield* ThreadManagement.ThreadManagementService;
@@ -90,7 +133,9 @@ const makeSweep = Effect.gen(function* () {
 export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
     const sweep = yield* makeSweep;
+    const stallSweep = yield* makeStallSweep;
     const scheduler = yield* Scheduler.Scheduler;
     yield* scheduler.register("auto-compact", sweep());
+    yield* scheduler.register("compact-stall", stallSweep());
   }),
 );

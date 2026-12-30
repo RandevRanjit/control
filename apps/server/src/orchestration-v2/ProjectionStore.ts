@@ -184,6 +184,11 @@ export interface ProjectionAutoCompactCandidate {
   readonly usedTokens: number;
 }
 
+export interface ProjectionStalledCompaction {
+  readonly threadId: ThreadId;
+  readonly runId: RunId;
+}
+
 /** The thread fields pull request sync reads, for a thread with at least one link. */
 export type ProjectionThreadPullRequests = Pick<
   OrchestrationV2AppThread,
@@ -449,6 +454,10 @@ export interface ProjectionStoreV2Shape {
     readonly endedAfter: DateTime.Utc;
     readonly minTokens: number;
   }) => Effect.Effect<ReadonlyArray<ProjectionAutoCompactCandidate>, ProjectionStoreV2Error>;
+  /** /compact turns that started by `startedBefore` and are still running. */
+  readonly getStalledCompactions: (options: {
+    readonly startedBefore: DateTime.Utc;
+  }) => Effect.Effect<ReadonlyArray<ProjectionStalledCompaction>, ProjectionStoreV2Error>;
   /** Every candidate, or only `threadId` when a sweep checks one thread. */
   readonly getSettlementCandidates: (
     threadId?: ThreadId,
@@ -3757,6 +3766,27 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
       Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
     );
 
+    const getStalledCompactions = Effect.fn("ProjectionStore.getStalledCompactions")(
+      function* (options: Parameters<ProjectionStoreV2Shape["getStalledCompactions"]>[0]) {
+        const rows = yield* sql<{ readonly thread_id: string; readonly run_id: string }>`
+          SELECT r.thread_id, r.run_id
+          FROM orchestration_v2_projection_runs r
+          INNER JOIN orchestration_v2_projection_messages m
+            ON m.message_id = json_extract(r.payload_json, '$.userMessageId')
+          WHERE r.status = 'running'
+            AND julianday(json_extract(r.payload_json, '$.startedAt'))
+              <= julianday(${DateTime.formatIso(options.startedBefore)})
+            AND lower(trim(json_extract(m.payload_json, '$.text'))) = '/compact'
+          ORDER BY r.thread_id
+        `;
+        return rows.map((row): ProjectionStalledCompaction => ({
+          threadId: ThreadId.make(row.thread_id),
+          runId: RunId.make(row.run_id),
+        }));
+      },
+      Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
+    );
+
     const getRecoveryThreadIds = Effect.fn("ProjectionStore.getRecoveryThreadIds")(
       function* (kind: ProjectionRecoveryKind) {
         const candidates = (() => {
@@ -6249,6 +6279,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
       getProviderControlContext: readOnReader(getProviderControlContext),
       getLimitRecoveryCandidates: readOnReader(getLimitRecoveryCandidates),
       getAutoCompactCandidates: readOnReader(getAutoCompactCandidates),
+      getStalledCompactions: readOnReader(getStalledCompactions),
       getRecoveryThreadIds: readOnReader(getRecoveryThreadIds),
       getUnreadableThreadIds: readOnReader(getUnreadableThreadIds),
       getThreadSnapshot: readOnReader(getThreadSnapshot),
@@ -6549,6 +6580,31 @@ export const layerMemory: Layer.Layer<ProjectionStoreV2> = Layer.effect(
                 if (usedTokens === undefined || usedTokens < options.minTokens) return [];
                 return [{ threadId: thread.id, latestRunId: latest.id, usedTokens }];
               })
+              .toSorted((left, right) => left.threadId.localeCompare(right.threadId)),
+          ),
+        ),
+      getStalledCompactions: ({ startedBefore }) =>
+        Ref.get(replayState).pipe(
+          Effect.map((state) =>
+            [...state.projections.values()]
+              .flatMap(({ thread, runs, messages }) =>
+                runs
+                  .filter(
+                    (run) =>
+                      run.status === "running" &&
+                      run.startedAt !== null &&
+                      DateTime.toEpochMillis(run.startedAt) <=
+                        DateTime.toEpochMillis(startedBefore) &&
+                      messages
+                        .find((message) => message.id === run.userMessageId)
+                        ?.text.trim()
+                        .toLowerCase() === "/compact",
+                  )
+                  .map((run): ProjectionStalledCompaction => ({
+                    threadId: thread.id,
+                    runId: run.id,
+                  })),
+              )
               .toSorted((left, right) => left.threadId.localeCompare(right.threadId)),
           ),
         ),

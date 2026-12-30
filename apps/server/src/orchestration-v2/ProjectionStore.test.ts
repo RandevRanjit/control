@@ -357,6 +357,8 @@ const addIdleChat = Effect.fn("addIdleChat")(function* (
     readonly text: string;
     readonly completedAt: DateTime.Utc;
     readonly limited?: true;
+    /** The turn began at `completedAt` and is still going. */
+    readonly running?: true;
   },
 ) {
   const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
@@ -439,10 +441,10 @@ const addIdleChat = Effect.fn("addIdleChat")(function* (
       userMessageId,
       rootNodeId,
       activeAttemptId: null,
-      status: options.limited ? "failed" : "completed",
+      status: options.running ? "running" : options.limited ? "failed" : "completed",
       requestedAt: options.completedAt,
       startedAt: options.completedAt,
-      completedAt: options.completedAt,
+      completedAt: options.running ? null : options.completedAt,
       checkpointId: null,
       contextHandoffId: null,
     },
@@ -747,7 +749,40 @@ it.effect("memory auto-compact selection picks big idle chats once", () =>
   autoCompactPicksBigIdleChats.pipe(Effect.provide(ProjectionStore.layerMemory)),
 );
 
+const stalledCompactionsAreOldRunningCompacts = Effect.gen(function* () {
+  const store = yield* ProjectionStore.ProjectionStoreV2;
+  const now = yield* DateTime.now;
+  const chat = (suffix: string, text: string, minutes: number, running?: true) =>
+    addIdleChat(`stalled-compact-${suffix}`, {
+      usedTokens: 300_000,
+      text,
+      completedAt: DateTime.subtract(now, { minutes }),
+      ...(running === undefined ? {} : { running }),
+    });
+  const stalled = yield* chat("old", " /Compact ", 6, true);
+  const others = [
+    yield* chat("recent", "/compact", 4, true),
+    yield* chat("done", "/compact", 6),
+    yield* chat("work", "keep going", 6, true),
+  ];
+  const found = yield* store.getStalledCompactions({
+    startedBefore: DateTime.subtract(now, { minutes: 5 }),
+  });
+  assert.deepEqual(
+    found.filter((row) => [stalled, ...others].some((entry) => entry.threadId === row.threadId)),
+    [{ threadId: stalled.threadId, runId: stalled.runId }],
+  );
+});
+
+it.effect("memory stalled compactions are the /compact turns still running past the limit", () =>
+  stalledCompactionsAreOldRunningCompacts.pipe(Effect.provide(ProjectionStore.layerMemory)),
+);
+
 it.layer(layerTest)("ProjectionStoreV2", (it) => {
+  it.effect(
+    "stalled compactions are the /compact turns still running past the limit",
+    () => stalledCompactionsAreOldRunningCompacts,
+  );
   it.effect("auto-compact selection picks big idle chats once", () => autoCompactPicksBigIdleChats);
   it.effect(
     "keeps restart-cancelled work through a stale run.updated",

@@ -1,4 +1,10 @@
-import { DEFAULT_SERVER_SETTINGS, ProviderInstanceId, RunId, ThreadId } from "@control/contracts";
+import {
+  DEFAULT_SERVER_SETTINGS,
+  type OrchestrationV2ServerCommand,
+  ProviderInstanceId,
+  RunId,
+  ThreadId,
+} from "@control/contracts";
 import { assert, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -58,6 +64,7 @@ it.effect("holds an account's compaction while a chat on it waits for its usage 
       Layer.provide(
         Layer.mergeAll(
           Layer.mock(ProjectionStore.ProjectionStoreV2)({
+            getStalledCompactions: () => Effect.succeed([]),
             getAutoCompactCandidates: () =>
               Effect.succeed(
                 ["thread:idle", "thread:idle-work"].map((id) => ({
@@ -95,6 +102,55 @@ it.effect("holds an account's compaction while a chat on it waits for its usage 
       yield* Ref.set(compacted, []);
       yield* TestClock.adjust("30 seconds");
       assert.include(yield* Ref.get(compacted), "thread:idle");
+    }).pipe(Effect.provide(layerWorker));
+  }),
+);
+
+it.effect("stops a compaction still running after five minutes and leaves the queue free", () =>
+  Effect.gen(function* () {
+    const started = yield* DateTime.now;
+    const stalled = { threadId: ThreadId.make("thread:stalled"), runId: RunId.make("run:compact") };
+    const sent = yield* Ref.make<ReadonlyArray<OrchestrationV2ServerCommand>>([]);
+    const layerWorker = AutoCompactWorker.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.mock(ProjectionStore.ProjectionStoreV2)({
+            getStalledCompactions: ({ startedBefore }) =>
+              Effect.succeed(
+                DateTime.toEpochMillis(started) <= DateTime.toEpochMillis(startedBefore)
+                  ? [stalled]
+                  : [],
+              ),
+          }),
+          Layer.mock(ThreadManagementService.ThreadManagementService)({
+            dispatch: (command) =>
+              Ref.update(sent, (all) => [...all, command]).pipe(
+                Effect.as({ sequence: 1, storedEvents: [] }),
+              ),
+          }),
+          // It covers a /compact the owner sent, so turning auto-compact off keeps it.
+          Layer.mock(ServerSettings.ServerSettingsService)({
+            getSettings: Effect.succeed({ ...DEFAULT_SERVER_SETTINGS, autoCompact: false }),
+          }),
+        ),
+      ),
+      Layer.provide(Scheduler.layer),
+    );
+    yield* Effect.gen(function* () {
+      yield* TestClock.adjust("295 seconds");
+      assert.deepEqual(yield* Ref.get(sent), []);
+      yield* TestClock.adjust("20 seconds");
+      const commands = yield* Ref.get(sent);
+      // Repeat sweeps repeat the command; its receipt keeps it to one stop.
+      assert.equal(new Set(commands.map((command) => command.commandId)).size, 1);
+      // Without `holdQueue`, the message waiting behind the compaction sends itself.
+      assert.deepEqual(commands[0], {
+        type: "run.interrupt",
+        commandId: "compact-stall:run:compact",
+        threadId: stalled.threadId,
+        runId: stalled.runId,
+        reason: "Compaction stalled for 5 minutes",
+      } as never);
     }).pipe(Effect.provide(layerWorker));
   }),
 );

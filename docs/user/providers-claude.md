@@ -55,7 +55,8 @@ You can also send `/compact` in an existing conversation. Web and desktop offer
 after more than an hour, a **Compact** chip shows next to the send button (the
 strip under the composer says how big the thread is). While it is on, Enter summarizes the history first, then
 sends your message. Click the chip to switch it to **Full** and keep the full
-history for that message. See [commands and skills](./composer.md#commands-and-skills) for using
+history for that message. A compaction still running after five minutes has stalled, so CONTROL
+stops it and sends the message waiting behind it. See [commands and skills](./composer.md#commands-and-skills) for using
 composer commands.
 
 ## Usage limits

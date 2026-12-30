@@ -220,6 +220,7 @@ it.effect(
           apply: () => Effect.void,
           getLimitRecoveryCandidates: () => Effect.die("unused getLimitRecoveryCandidates"),
           getAutoCompactCandidates: () => Effect.die("unused getAutoCompactCandidates"),
+          getStalledCompactions: () => Effect.die("unused getStalledCompactions"),
           getShellSnapshot: () => Effect.die("unused getShellSnapshot"),
           readShellSnapshot: () => Effect.die("unused readShellSnapshot"),
           listOlderSettledThreads: () => Effect.die("unused listOlderSettledThreads"),

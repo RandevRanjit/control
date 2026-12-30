@@ -130,6 +130,11 @@ export function useChildThreadInputs(ref: ScopedThreadRef | null) {
   );
 }
 
+/** What a subagent under this chat is waiting on the user for; for its row (`withSubagentNeed`). */
+export function useSubagentNeed(ref: ScopedThreadRef) {
+  return useAtomValue(environmentThreadShells.subagentNeedAtom(ref));
+}
+
 export function useThreadProjection(ref: ScopedThreadRef | null): EnvironmentThread | null {
   return useAtomValue(
     ref === null ? EMPTY_THREAD_PROJECTION_ATOM : environmentThreadDetails.threadAtom(ref),

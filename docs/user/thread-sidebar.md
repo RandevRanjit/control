@@ -288,6 +288,10 @@ Subagent threads started by the agent can't take messages; message the parent
 thread instead. When such a subagent needs an approval or an answer, the parent
 thread asks for it.
 
+A task the agent delegated to its own thread asks there instead. Until you answer, the row of the
+thread that started it reads **task needs you**, and that thread links to the task. It doesn't
+come through a lock.
+
 Expand a tool call in the conversation to see its full command and output.
 Summaries shorten shell wrappers and can still describe the latest call after it
 finishes; the call's own result shows its status.

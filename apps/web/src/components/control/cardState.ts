@@ -39,11 +39,17 @@ export function resolveCardState(input: {
   readonly isUnread: boolean;
   readonly hasBackgroundWork: boolean;
   readonly latestRunStatus: string | null;
+  /** The status is a subagent's, shown on the chat that started it. */
+  readonly fromSubagent?: boolean;
 }): CardStateView {
   switch (input.status) {
     case "approval":
     case "input":
-      return { st: "needs", lamp: "needs", words: "needs you" };
+      return {
+        st: "needs",
+        lamp: "needs",
+        words: input.fromSubagent === true ? "task needs you" : "needs you",
+      };
     case "working":
       return { st: "working", lamp: "bg", words: "working" };
     case "failed":

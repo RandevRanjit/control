@@ -499,10 +499,12 @@ export const ThreadDetailScreen = memo(function ThreadDetailScreen(props: Thread
       return {
         kind: "child-input",
         label:
-          childThreadInputs.length === 1
-            ? "Subagent needs input"
-            : `${childThreadInputs.length} subagents need input`,
-        accessibilityLabel: `Open question from ${childInput.title}`,
+          childThreadInputs.length > 1
+            ? `${childThreadInputs.length} subagents need you`
+            : childInput.hasPendingApprovals
+              ? "Subagent needs approval"
+              : "Subagent needs input",
+        accessibilityLabel: `Open ${childInput.hasPendingApprovals ? "approval" : "question"} from ${childInput.title}`,
         onPress: () => {
           Keyboard.dismiss();
           navigation.navigate("Thread", {

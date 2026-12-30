@@ -2,6 +2,7 @@ import {
   EnvironmentId,
   ProjectId,
   RunId,
+  RuntimeRequestId,
   ThreadId,
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2ThreadShell,
@@ -14,7 +15,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { PrimaryConnectionTarget } from "../connection/model.ts";
 import { v2Now, v2ShellSnapshot, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 import { applyShellStreamEvent } from "./shellReducer.ts";
-import { createEnvironmentThreadShellAtoms } from "./threadShell.ts";
+import { createEnvironmentThreadShellAtoms, withSubagentNeed } from "./threadShell.ts";
 
 const environmentId = EnvironmentId.make("environment-v2");
 const remoteEnvironmentId = EnvironmentId.make("remote-environment-v2");
@@ -104,6 +105,93 @@ describe("v2 thread shell lists", () => {
     expect(registry.get(threads.threadShellsAtom)).toHaveLength(3);
     dispose();
     registry.dispose();
+  });
+
+  it("marks every chat above a subagent that is waiting on the user", () => {
+    const { registry, threads, snapshotAtom } = makeHarness();
+    const root = v2ThreadShell;
+    const thread = (
+      id: string,
+      parent: ThreadId | null,
+      kind: "command" | "user_input" | "auth_refresh" | null = null,
+      more: Partial<OrchestrationV2ThreadShell> = {},
+    ): OrchestrationV2ThreadShell => ({
+      ...root,
+      id: ThreadId.make(id),
+      creationSource: "mcp",
+      pendingRuntimeRequest:
+        kind === null ? null : { id: RuntimeRequestId.make(id), kind, createdAt: v2Now },
+      lineage: {
+        ...root.lineage,
+        parentThreadId: parent,
+        relationshipToParent: parent === null ? null : "subagent",
+      },
+      ...more,
+    });
+    const id = ThreadId.make;
+    const snapshot = {
+      ...v2ShellSnapshot,
+      threads: [
+        // An approval two levels down outranks the question beside it.
+        thread("top", null),
+        thread("child", id("top")),
+        thread("grandchild", id("child"), "command"),
+        thread("asks", id("top"), "user_input"),
+        thread("asked", null),
+        thread("asks-too", id("asked"), "user_input"),
+        // Signing in again is Control's to do; the provider's own subagents ask through their parent.
+        thread("quiet", null),
+        thread("signing-in", id("quiet"), "auth_refresh"),
+        thread("native", id("quiet"), "command", { creationSource: "provider" }),
+        // A fork is a chat of its own, with its own row.
+        thread("fork", id("quiet"), "command", {
+          lineage: {
+            ...root.lineage,
+            parentThreadId: id("quiet"),
+            relationshipToParent: "fork",
+          },
+        }),
+      ],
+    };
+    registry.set(snapshotAtom(environmentId), snapshot);
+    const need = (name: string) =>
+      threads.subagentNeedAtom({ environmentId, threadId: ThreadId.make(name) });
+    const topNeed = need("top");
+    const dispose = registry.mount(topNeed);
+    expect(
+      ["top", "child", "grandchild", "asked", "quiet", "fork"].map((name) =>
+        registry.get(need(name)),
+      ),
+    ).toEqual(["approval", "approval", null, "input", null, null]);
+
+    // The open parent names the same children, so the row always leads somewhere.
+    const children = (name: string) =>
+      registry
+        .get(threads.childThreadInputsAtom({ environmentId, threadId: ThreadId.make(name) }))
+        .map((child) => child.id);
+    expect(children("top")).toEqual(["asks", "grandchild"]);
+    expect(children("quiet")).toEqual([]);
+
+    // Answered: the row goes back to its own state.
+    registry.set(snapshotAtom(environmentId), {
+      ...snapshot,
+      threads: snapshot.threads.map((entry) => ({ ...entry, pendingRuntimeRequest: null })),
+    });
+    expect(registry.get(topNeed)).toBeNull();
+    dispose();
+    registry.dispose();
+  });
+
+  it("lets a chat's own request outrank its subagent's", () => {
+    const idle = { hasPendingApprovals: false, hasPendingUserInput: false };
+    const asking = { hasPendingApprovals: false, hasPendingUserInput: true };
+    expect(withSubagentNeed(idle, null)).toBe(idle);
+    expect(withSubagentNeed(asking, "approval")).toBe(asking);
+    expect(withSubagentNeed(idle, "approval")).toEqual({
+      hasPendingApprovals: true,
+      hasPendingUserInput: false,
+    });
+    expect(withSubagentNeed(idle, "input")).toEqual(asking);
   });
 
   it("leaves switched-off environments out of navigation", () => {

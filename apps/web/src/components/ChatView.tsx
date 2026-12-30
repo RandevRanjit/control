@@ -7423,9 +7423,11 @@ export default function ChatView(props: ChatViewProps) {
       priority: "activity",
       icon: <MessageCircleIcon />,
       title:
-        childThreadInputs.length === 1
-          ? "Subagent needs input"
-          : `${childThreadInputs.length} subagents need input`,
+        childThreadInputs.length > 1
+          ? `${childThreadInputs.length} subagents need you`
+          : first.hasPendingApprovals
+            ? "Subagent needs approval"
+            : "Subagent needs input",
       description: childThreadInputs.map((child, index) => (
         <Fragment key={child.id}>
           {index > 0 ? ", " : null}
@@ -7436,7 +7438,7 @@ export default function ChatView(props: ChatViewProps) {
       )),
       actions: (
         <Button size="xs" variant="ghost" onClick={() => onOpenRelatedThread(first.id)}>
-          Open question
+          {first.hasPendingApprovals ? "Open approval" : "Open question"}
         </Button>
       ),
     };

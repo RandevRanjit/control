@@ -30,6 +30,46 @@ const EMPTY_THREAD_REFS_BY_PROJECT: ReadonlyMap<
   ReadonlyArray<ScopedThreadRef>
 > = new Map();
 
+const NO_SUBAGENT_NEEDS: ReadonlyMap<ThreadId, SubagentNeed> = new Map();
+
+/** What a subagent under a chat is waiting on the user for. */
+export type SubagentNeed = "approval" | "input";
+
+/**
+ * What a delegated child is waiting on the user for, or null. The provider's
+ * own subagents ask through their parent, and `auth_refresh` is Control's to
+ * answer.
+ */
+function ownSubagentNeed(thread: OrchestrationV2ThreadShell): SubagentNeed | null {
+  const kind = thread.pendingRuntimeRequest?.kind;
+  if (
+    kind === undefined ||
+    kind === "auth_refresh" ||
+    thread.lineage.relationshipToParent !== "subagent" ||
+    isProviderNativeSubagentThread(thread)
+  ) {
+    return null;
+  }
+  return kind === "user_input" ? "input" : "approval";
+}
+
+/**
+ * A chat as its row draws it: a subagent waiting on the user shows on the chat
+ * that started it, because subagents have no row. The chat's own request wins.
+ * For rows only. The lock, the menu bar and notifications read the chat itself,
+ * so a subagent never breaks through a lock (owner, 27 Dec 2026).
+ */
+export function withSubagentNeed<
+  T extends Pick<EnvironmentThreadShell, "hasPendingApprovals" | "hasPendingUserInput">,
+>(thread: T, need: SubagentNeed | null): T {
+  if (need === null || thread.hasPendingApprovals || thread.hasPendingUserInput) return thread;
+  return {
+    ...thread,
+    hasPendingApprovals: need === "approval",
+    hasPendingUserInput: need === "input",
+  };
+}
+
 const sameWireThreadShell = Schema.toEquivalence(OrchestrationV2ThreadShell);
 
 // While a run streams, the server bumps the shell's timestamps, item counts and
@@ -185,8 +225,46 @@ export function createEnvironmentThreadShellAtoms(input: {
     }).pipe(Atom.withLabel(`environment-quiet-thread-shell:${key}`));
   });
 
-  // Child questions are hidden with their sidebar rows. Read their shell summaries,
-  // without subscribing to every child transcript.
+  // One pass per environment serves every row; a row then rereads only its own value.
+  const environmentSubagentNeedsAtom = Atom.family((environmentId: EnvironmentId) => {
+    let previous = NO_SUBAGENT_NEEDS;
+    return Atom.make((get) => {
+      const next = new Map<ThreadId, SubagentNeed>();
+      for (const thread of get(environmentThreadsAtom(environmentId))) {
+        const need = ownSubagentNeed(thread);
+        if (need === null) continue;
+        const index = get(environmentThreadIndexAtom(environmentId));
+        const seen = new Set<ThreadId>([thread.id]);
+        let child: OrchestrationV2ThreadShell | undefined = thread;
+        while (child?.lineage.relationshipToParent === "subagent") {
+          const parentId: ThreadId | null = child.lineage.parentThreadId;
+          if (parentId === null || seen.has(parentId)) break;
+          seen.add(parentId);
+          if (next.get(parentId) !== "approval") next.set(parentId, need);
+          child = index.get(parentId);
+        }
+      }
+      if (
+        next.size === previous.size &&
+        [...next].every(([threadId, need]) => previous.get(threadId) === need)
+      ) {
+        return previous;
+      }
+      previous = next;
+      return next;
+    }).pipe(Atom.withLabel(`environment-subagent-needs:${environmentId}`));
+  });
+
+  const subagentNeedAtomFamily = Atom.family((key: string) => {
+    const ref = parseThreadKey(key);
+    return Atom.make(
+      (get): SubagentNeed | null =>
+        get(environmentSubagentNeedsAtom(ref.environmentId)).get(ref.threadId) ?? null,
+    ).pipe(Atom.withLabel(`environment-subagent-need:${key}`));
+  });
+
+  // Children waiting on the user are hidden with their sidebar rows. Read their shell
+  // summaries, without subscribing to every child transcript.
   const childThreadInputsAtomFamily = Atom.family((key: string) => {
     const ref = parseThreadKey(key);
     let previous: ReadonlyArray<EnvironmentThreadShell> = [];
@@ -207,19 +285,18 @@ export function createEnvironmentThreadShellAtoms(input: {
           if (seen.has(child.id)) continue;
           seen.add(child.id);
           pending.push(child.id);
-          if (
-            child.pendingRuntimeRequest?.kind === "user_input" &&
-            !isProviderNativeSubagentThread(child)
-          ) {
-            next.push(scopedThread(ref.environmentId, child));
-          }
+          if (ownSubagentNeed(child) !== null) next.push(scopedThread(ref.environmentId, child));
         }
       }
-      // Indicators read only ids and titles, so other shell updates keep the old array.
+      // Indicators read only ids, titles and what is asked, so other shell updates keep the
+      // old array.
       if (
         previous.length === next.length &&
         previous.every(
-          (thread, index) => thread.id === next[index]?.id && thread.title === next[index]?.title,
+          (thread, index) =>
+            thread.id === next[index]?.id &&
+            thread.title === next[index]?.title &&
+            thread.hasPendingApprovals === next[index]?.hasPendingApprovals,
         )
       ) {
         return previous;
@@ -318,5 +395,6 @@ export function createEnvironmentThreadShellAtoms(input: {
     threadShellAtom: (ref: ScopedThreadRef) => threadShellAtomFamily(threadKey(ref)),
     quietThreadShellAtom: (ref: ScopedThreadRef) => quietThreadShellAtomFamily(threadKey(ref)),
     childThreadInputsAtom: (ref: ScopedThreadRef) => childThreadInputsAtomFamily(threadKey(ref)),
+    subagentNeedAtom: (ref: ScopedThreadRef) => subagentNeedAtomFamily(threadKey(ref)),
   };
 }

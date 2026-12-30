@@ -156,13 +156,19 @@ import {
   useEnvironmentMachines,
   usePrimaryEnvironmentId,
 } from "../state/environments";
-import { readThreadShell, useGroups, useProjects, useThreadShells } from "../state/entities";
+import {
+  readThreadShell,
+  useGroups,
+  useProjects,
+  useSubagentNeed,
+  useThreadShells,
+} from "../state/entities";
 import { projectEnvironment } from "../state/projects";
 import { GroupPearl, requestGroupDetails } from "./GroupDialog";
 import { environmentServerConfigsAtom, primaryServerKeybindingsAtom } from "../state/server";
 import { vcsEnvironment } from "../state/vcs";
 import { threadEnvironment } from "../state/threads";
-import { pressOlderSettledMore } from "@control/client-runtime/state/threads";
+import { pressOlderSettledMore, withSubagentNeed } from "@control/client-runtime/state/threads";
 import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../state/olderSettledShelf";
 import { useEnvironmentQuery } from "../state/query";
 import { useThreadSearch } from "../state/queries";
@@ -1284,7 +1290,8 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: {
   // Same semantics as the legacy sidebar (never-visited counts as read):
   // switching sidebars must not light up every historical thread as unread.
   const isUnread = hasUnseenCompletion({ ...thread, lastVisitedAt });
-  const status = resolveSidebarThreadStatus(thread);
+  const rowThread = withSubagentNeed(thread, useSubagentNeed(threadRef));
+  const status = resolveSidebarThreadStatus(rowThread);
   const isInFlight =
     status === "working" || status === "waiting" || status === "approval" || status === "input";
   // A woken thread reappears at its original position (the sort is
@@ -1980,6 +1987,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: {
     isUnread,
     hasBackgroundWork: thread.pendingBackgroundTasks.length > 0,
     latestRunStatus: thread.latestRun?.status ?? null,
+    fromSubagent: rowThread !== thread,
   });
   const cardTint = props.project?.tint ?? projectTint(thread.projectId);
   const cardMonogram = projectMonogram(props.projectDisplayName ?? "");

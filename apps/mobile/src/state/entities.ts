@@ -105,6 +105,11 @@ export function useChildThreadInputs(ref: ScopedThreadRef) {
   return useAtomValue(environmentThreadShells.childThreadInputsAtom(ref));
 }
 
+/** What a subagent under this chat is waiting on the user for; for its row (`withSubagentNeed`). */
+export function useSubagentNeed(ref: ScopedThreadRef) {
+  return useAtomValue(environmentThreadShells.subagentNeedAtom(ref));
+}
+
 /** `markdown` with each thread link labeled by the thread's current title in `environmentId`. */
 export function useLiveThreadLinkLabels(markdown: string, environmentId: EnvironmentId): string {
   const titles = useAtomValue(

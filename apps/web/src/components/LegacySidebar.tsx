@@ -89,9 +89,11 @@ import { makeWorkspaceFileDropHandlers } from "./chat/workspaceFileDrop";
 import {
   readThreadShell,
   useProjects,
+  useSubagentNeed,
   useThreadShells,
   useThreadShellsForProjectRefs,
 } from "../state/entities";
+import { withSubagentNeed } from "@control/client-runtime/state/threads";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useThreadDiscoveredPorts } from "../portDiscoveryState";
@@ -486,11 +488,9 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     [canOperatePreview, discoveredPorts, navigateToThread, openPreview, threadRef],
   );
   const isThreadRunning = !threadRuntimeCanArchive(thread.runtime);
+  const subagentNeed = useSubagentNeed(threadRef);
   const threadStatus = resolveThreadStatusPill({
-    thread: {
-      ...thread,
-      lastVisitedAt,
-    },
+    thread: withSubagentNeed({ ...thread, lastVisitedAt }, subagentNeed),
   });
   const linkedPullRequestStatus = useLinkedThreadPullRequest(
     thread.environmentId,

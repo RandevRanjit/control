@@ -19,6 +19,7 @@ import type {
 import type { EnvironmentThreadSearchMatch } from "@control/client-runtime/state/thread-search";
 import { AuthOrchestrationOperateScope, type EnvironmentMachineKind } from "@control/contracts";
 import { canSnooze, resolveSnoozePresets } from "@control/client-runtime/state/thread-settled";
+import { withSubagentNeed } from "@control/client-runtime/state/threads";
 import type { MenuAction } from "@react-native-menu/menu";
 import { memo, useCallback, useEffect, useMemo, useState, type ComponentProps } from "react";
 import { Alert, Pressable, useWindowDimensions, View } from "react-native";
@@ -34,6 +35,7 @@ import { ProviderIcon, ProviderInstanceIcon } from "../../components/ProviderIco
 import { cn } from "../../lib/cn";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { useUniwindTheme } from "../../lib/useUniwindTheme";
+import { useSubagentNeed } from "../../state/entities";
 import { useEnvironmentScope } from "../../state/session";
 import type { PendingNewTask } from "../../state/use-pending-new-tasks";
 import { useThreadPr } from "../../state/use-thread-pr";
@@ -596,7 +598,11 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   const selected = props.selected === true;
   const rowAppearance = getThreadListV2RowAppearance(theme, sidebarPane, selected);
 
-  const status = resolveThreadListV2Status(thread);
+  const subagentNeed = useSubagentNeed({
+    environmentId: thread.environmentId,
+    threadId: thread.id,
+  });
+  const status = resolveThreadListV2Status(withSubagentNeed(thread, subagentNeed));
   // "Done" marks a completion the user has not opened yet — same emerald
   // label as the web sidebar, sourced from the server-side visited watermark
   // so checking a thread on any device clears it everywhere.

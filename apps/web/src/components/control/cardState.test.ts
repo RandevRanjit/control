@@ -22,6 +22,12 @@ describe("resolveCardState", () => {
       lamp: "needs",
       words: "needs you",
     });
+    // The chat itself isn't asking, so the card says who is.
+    expect(resolveCardState({ ...base, status: "approval", fromSubagent: true })).toEqual({
+      st: "needs",
+      lamp: "needs",
+      words: "task needs you",
+    });
     // Working wears the background lamp over the working bar.
     expect(resolveCardState({ ...base, status: "working" })).toEqual({
       st: "working",

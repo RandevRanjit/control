@@ -1089,11 +1089,18 @@ export function makeClaudeQueryOptions(input: {
         } as ClaudeSdkSettings);
   // A settings file path cannot take extra keys, so it goes through unchanged.
   const effectiveQuerySettings =
-    input.toolSearchOverride === undefined || typeof compactQuerySettings === "string"
+    typeof compactQuerySettings === "string"
       ? compactQuerySettings
       : ({
           ...compactQuerySettings,
-          env: { ...compactQuerySettings?.env, ENABLE_TOOL_SEARCH: input.toolSearchOverride },
+          // Claude's own SendMessage reaches another session past Control's locks,
+          // modes and queue. Agents message a thread with `thread_send`.
+          crossSessionInbound: "refuse",
+          ...(input.toolSearchOverride === undefined
+            ? {}
+            : {
+                env: { ...compactQuerySettings?.env, ENABLE_TOOL_SEARCH: input.toolSearchOverride },
+              }),
         } as ClaudeSdkSettings);
   const options: ClaudeAgentSdkQueryOptions = {
     model: compiledSelection.apiModelId,
@@ -1129,9 +1136,7 @@ export function makeClaudeQueryOptions(input: {
                   showThinkingSummaries: true,
                 },
         }
-      : effectiveQuerySettings === undefined
-        ? {}
-        : { settings: effectiveQuerySettings }),
+      : { settings: effectiveQuerySettings }),
     ...(input.onUserDialog === undefined ? {} : { onUserDialog: input.onUserDialog }),
     ...(input.supportedDialogKinds === undefined
       ? {}

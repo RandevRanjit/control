@@ -301,6 +301,24 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
     assert.deepEqual(options.supportedDialogKinds, ["resume_return"]);
   });
 
+  it.each([
+    ["on their own", {}],
+    ["beside other settings", { sdkSettings: { env: { OTHER: "kept" } } }],
+    [
+      "with thinking off",
+      { settings: { ...DEFAULT_CLAUDE_SETTINGS, launchArgs: "--thinking-display omitted" } },
+    ],
+  ])("refuses messages from other Claude sessions, %s", (_name, extra) => {
+    const options = ClaudeAdapterV2.makeClaudeQueryOptions({
+      modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+      nativeThreadId: "native-peer-messages",
+      resume: false,
+      cwd: "/workspace",
+      ...extra,
+    });
+    assert.include(options.settings, { crossSessionInbound: "refuse" });
+  });
+
   it("pins Claude's auto tool search on through flag settings", () => {
     const override = ClaudeAdapterV2.claudeToolSearchOverride;
     for (const value of ["auto", "auto:10", "auto:99.5", "auto:x", "auto:Infinity"]) {

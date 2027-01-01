@@ -1,5 +1,7 @@
 import tailwindcss from "@tailwindcss/vite";
 
+import { hoistHasPlugin } from "./hoistHas";
+
 /** Adapts Tailwind's dev hooks to Vite's experimental bundled mode. */
 export function tailwindPlugins(bundledDev: boolean) {
   const plugins = tailwindcss();
@@ -11,5 +13,5 @@ export function tailwindPlugins(bundledDev: boolean) {
       delete plugin.hotUpdate;
     }
   }
-  return plugins;
+  return [...plugins, hoistHasPlugin()];
 }

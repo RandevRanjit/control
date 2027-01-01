@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import * as LoginAutofill from "../../logins/LoginAutofill.ts";
+import * as LoginOffers from "../../logins/LoginOffers.ts";
 import * as LoginVault from "../../logins/LoginVault.ts";
 import * as IpcChannels from "../channels.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
@@ -44,5 +45,15 @@ export const retryLogin = DesktopIpc.makeIpcMethod({
   handler: Effect.fn("desktop.ipc.logins.retry")(function* ({ origin }) {
     yield* (yield* LoginVault.LoginVault).markRefused(origin, false);
     yield* (yield* LoginAutofill.LoginAutofill).signInOpenTabs(origin);
+  }),
+});
+
+export const answerLoginOffer = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.LOGINS_ANSWER_OFFER_CHANNEL,
+  payload: Schema.Struct({ origin: Schema.String, save: Schema.Boolean }),
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.logins.answerOffer")(function* ({ origin, save }) {
+    yield* (yield* LoginOffers.LoginOffers).answer(origin, save);
+    if (save) yield* (yield* LoginAutofill.LoginAutofill).signInOpenTabs(origin);
   }),
 });

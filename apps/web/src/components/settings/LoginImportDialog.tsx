@@ -19,8 +19,8 @@ import type { readPasswordsExport } from "./passwordsExport";
 type ExportedLogin = NonNullable<ReturnType<typeof readPasswordsExport>>[number];
 
 /**
- * Copies the logins the owner ticks from a Passwords app export into the desktop app's saved
- * logins. Each keeps its address, which can be changed to the sign-in page's own.
+ * Copies the logins the owner ticks from a password export into the desktop app's saved logins, one
+ * for each site. Each keeps its address, which can be changed to the sign-in page's own.
  */
 export function LoginImportDialog({
   logins,
@@ -42,6 +42,13 @@ export function LoginImportDialog({
     .filter(({ login }) =>
       [login.title, login.site, login.username].some((text) => text.toLowerCase().includes(needle)),
     );
+  // A site has one saved login, so ticking them all takes its first, the last used.
+  const firsts = shown.filter(
+    ({ login }, position) =>
+      shown.findIndex((other) => other.login.site === login.site) === position,
+  );
+  const chosenSites = new Set(chosen.values());
+  const allChosen = firsts.length > 0 && firsts.every(({ login }) => chosenSites.has(login.site));
   const canImport =
     chosen.size > 0 && !importing && [...chosen.values()].every((site) => loginOrigin(site));
 
@@ -49,7 +56,20 @@ export function LoginImportDialog({
     setChosen((current) => {
       const next = new Map(current);
       if (site === null) next.delete(index);
-      else next.set(index, site);
+      else {
+        for (const [other, taken] of current) if (taken === site) next.delete(other);
+        next.set(index, site);
+      }
+      return next;
+    });
+
+  const chooseAll = (checked: boolean) =>
+    setChosen((current) => {
+      const next = new Map(current);
+      if (!checked) for (const { index } of shown) next.delete(index);
+      else
+        for (const { login, index } of firsts)
+          if (!chosenSites.has(login.site)) next.set(index, login.site);
       return next;
     });
 
@@ -82,7 +102,7 @@ export function LoginImportDialog({
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogPopup className="max-w-lg">
         <DialogHeader>
-          <DialogTitle>Import from Passwords</DialogTitle>
+          <DialogTitle>Import logins</DialogTitle>
           <DialogDescription>
             {imported === null
               ? "Tick the logins the browser should sign in with. Change an address to the sign-in page's own when it differs, such as login.tudelft.nl."
@@ -101,6 +121,14 @@ export function LoginImportDialog({
                 onChange={(event) => setFilter(event.target.value)}
                 autoFocus
               />
+              <label className="flex cursor-pointer items-center gap-2 px-1 text-sm">
+                <Checkbox
+                  checked={allChosen}
+                  disabled={firsts.length === 0}
+                  onCheckedChange={(checked) => chooseAll(checked === true)}
+                />
+                All {firsts.length} {firsts.length === 1 ? "site" : "sites"}
+              </label>
               <div className="grid max-h-96 gap-1 overflow-y-auto">
                 {shown.map(({ login, index }) => {
                   const site = chosen.get(index);

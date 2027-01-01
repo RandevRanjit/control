@@ -33,7 +33,29 @@ describe("readPasswordsExport", () => {
     expect(readPasswordsExport(csv)).toEqual([]);
   });
 
-  it("refuses a file that isn't the Passwords export", () => {
+  it("reads Zen's and Firefox's export, the last used login first", () => {
+    const csv = [
+      `"url","username","password","httpRealm","formActionOrigin","guid","timeCreated","timeLastUsed","timePasswordChanged"`,
+      `"https://shop.example","old","one",,"https://shop.example","{1}","1600000000000","1600000000000","1600000000000"`,
+      `"https://shop.example","ada","t""wo",,"https://shop.example","{2}","1600000000000","1700000000000","1600000000000"`,
+      `"chrome://FirefoxAccounts","ada","token","Firefox Accounts",,"{3}","1","1800000000000","1"`,
+    ].join("\r\n");
+    expect(readPasswordsExport(csv)).toEqual([
+      { title: "", site: "https://shop.example", username: "ada", password: 't"wo' },
+      { title: "", site: "https://shop.example", username: "old", password: "one" },
+    ]);
+  });
+
+  it("reads the export of Chrome and the browsers built on it, in the file's order", () => {
+    const csv =
+      "name,url,username,password,note\nshop,https://shop.example/login,ada,one,\nbank,https://bank.example/,ada,two,";
+    expect(readPasswordsExport(csv)).toEqual([
+      { title: "shop", site: "https://shop.example", username: "ada", password: "one" },
+      { title: "bank", site: "https://bank.example", username: "ada", password: "two" },
+    ]);
+  });
+
+  it("refuses a file that isn't a password export", () => {
     expect(readPasswordsExport("name,value\na,b")).toBeNull();
   });
 });

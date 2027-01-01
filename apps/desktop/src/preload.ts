@@ -1,4 +1,5 @@
 import type {
+  DesktopLoginOffer,
   DesktopBridge,
   DesktopMenubarAction,
   DesktopMenubarIcon,
@@ -118,6 +119,12 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     save: (input) => ipcRenderer.invoke(IpcChannels.LOGINS_SAVE_CHANNEL, input),
     remove: (origin) => ipcRenderer.invoke(IpcChannels.LOGINS_REMOVE_CHANNEL, { origin }),
     retry: (origin) => ipcRenderer.invoke(IpcChannels.LOGINS_RETRY_CHANNEL, { origin }),
+    onOffer: (listener) => {
+      const handler = (_event: unknown, offer: DesktopLoginOffer) => listener(offer);
+      ipcRenderer.on(IpcChannels.LOGINS_OFFER_CHANNEL, handler);
+      return () => ipcRenderer.removeListener(IpcChannels.LOGINS_OFFER_CHANNEL, handler);
+    },
+    answerOffer: (input) => ipcRenderer.invoke(IpcChannels.LOGINS_ANSWER_OFFER_CHANNEL, input),
   },
   getClientSettings: () => ipcRenderer.invoke(IpcChannels.GET_CLIENT_SETTINGS_CHANNEL),
   setClientSettings: (settings) =>

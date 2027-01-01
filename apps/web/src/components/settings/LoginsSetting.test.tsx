@@ -152,7 +152,7 @@ describe("LoginsSetting", () => {
       });
       file.dispatchEvent(new Event("change", { bubbles: true }));
     });
-    await vi.waitFor(() => expect(named("h2", "Import from Passwords")).toBeTruthy());
+    await vi.waitFor(() => expect(named("h2", "Import logins")).toBeTruthy());
     const tick = (label: string) =>
       press(
         [...document.querySelectorAll("label")]
@@ -176,6 +176,41 @@ describe("LoginsSetting", () => {
       { site: "https://login.tudelft.nl", username: "ada@tudelft.nl", password: "Sw0rdfish!" },
     ]);
     expect(document.body.textContent).toContain("delete the exported file");
+  });
+
+  it("imports every site at once, each with the account last used or the one picked", async () => {
+    const csv = [
+      "url,username,password,timeLastUsed",
+      "https://shop.example,old,one,1",
+      "https://shop.example,new,two,2",
+      "https://mail.example,home,three,2",
+      "https://mail.example,work,four,1",
+    ].join("\n");
+    const file = document.querySelector('input[type="file"]') as HTMLInputElement;
+    await act(async () => {
+      Object.defineProperty(file, "files", {
+        configurable: true,
+        value: [new File([csv], "passwords.csv", { type: "text/csv" })],
+      });
+      file.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await vi.waitFor(() => expect(named("h2", "Import logins")).toBeTruthy());
+    const tick = (text: string) =>
+      press(
+        [...document.querySelectorAll("label")]
+          .find((element) => element.textContent?.includes(text))
+          ?.querySelector('[role="checkbox"]'),
+      );
+    await tick("home");
+    await tick("work");
+    expect(named("button", "Import 1")).toBeTruthy();
+    await tick("All 2 sites");
+    await press(named("button", "Import 2"));
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Imported 2 logins"));
+    expect(desktop.saved.map(({ site, username }) => `${site} ${username}`)).toEqual([
+      "https://mail.example work",
+      "https://shop.example new",
+    ]);
   });
 
   it("shows a login the site turned down, and retries or removes it", async () => {

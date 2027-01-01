@@ -26,6 +26,7 @@ const vault = LoginVault.LoginVault.of({
   remove: () => Effect.void,
   credentials: (origin) =>
     Effect.succeed(origin === "https://login.example.com" ? Option.some(SAVED) : Option.none()),
+  compare: () => Effect.succeedNone,
   markRefused: () => Effect.void,
 });
 const makeHost = DesktopBrowserHost.make.pipe(Effect.provideService(LoginVault.LoginVault, vault));

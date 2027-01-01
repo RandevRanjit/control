@@ -3,15 +3,28 @@
 The desktop app's browser can sign in to a site for you, in your tabs and in the tabs your agents
 drive.
 
-On the site's sign-in page, open the browser's **⋮** menu and choose **Save login…**. You can also
-add one under **Settings → Integrations → Logins**; use the address of the sign-in page itself, which
-for a university or work account is often not the site you were heading for.
+Sign in to a site once and CONTROL asks whether to **Save this login?**, at the top right, as soon as
+the site lets you in. It stays there until you answer. If the site already has a saved login, it says
+what saving would replace. **Dismiss** keeps it quiet about that login until CONTROL restarts. It
+doesn't ask in Incognito, or when the page never shows a username.
 
-To bring logins over from the Passwords app, export them there (**File → Export All Passwords**),
-then choose **Import** under **Settings → Integrations → Logins**. Tick the ones you want, change an
-address to the sign-in page's own where it differs, import, and delete the exported file: it holds
-every password unencrypted. CONTROL doesn't read the Passwords app live, because the only way in
-would let any program on your Mac read every password too.
+You can also save one yourself: on the sign-in page, open the browser's **⋮** menu and choose **Save
+login…**, or add it under **Settings → Integrations → Logins**. Use the address of the sign-in page
+itself, which for a university or work account is often not the site you were heading for.
+
+To bring logins over from another browser or the Passwords app, export them there as a CSV file, then
+choose **Import** under **Settings → Integrations → Logins**:
+
+| From              | Export                                                   |
+| ----------------- | -------------------------------------------------------- |
+| Zen and Firefox   | **Passwords** in the menu, then **⋯ → Export Passwords** |
+| Chrome and others | **Password Manager → Settings → Export passwords**       |
+| Passwords app     | **File → Export All Passwords**                          |
+
+Tick the ones you want, or **All**, which takes the account you used last where a site has several.
+Then delete the exported file: it holds every password unencrypted. Your agents are signed in on
+every site you import. CONTROL doesn't read the Passwords app live, because the only way in would let
+any program on your Mac read every password too.
 
 CONTROL fills in and sends a login only on the exact `https` address it was saved for, once per page,
 and never in Incognito. Agents use it without asking. They are told when to wait for it, and a code

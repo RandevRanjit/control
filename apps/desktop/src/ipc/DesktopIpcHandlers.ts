@@ -12,7 +12,13 @@ import {
   getLocalEnvironmentEnabled,
   setLocalEnvironmentEnabled,
 } from "./methods/localEnvironment.ts";
-import { listLogins, removeLogin, retryLogin, saveLogin } from "./methods/logins.ts";
+import {
+  answerLoginOffer,
+  listLogins,
+  removeLogin,
+  retryLogin,
+  saveLogin,
+} from "./methods/logins.ts";
 import {
   actMenubar,
   getMenubarEnabled,
@@ -120,6 +126,7 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(saveLogin);
   yield* ipc.handle(removeLogin);
   yield* ipc.handle(retryLogin);
+  yield* ipc.handle(answerLoginOffer);
   yield* ipc.handle(getConnectionCatalog);
   yield* ipc.handle(getSnapShotState);
   yield* ipc.handle(setupSnapShot);

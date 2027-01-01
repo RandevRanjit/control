@@ -79,3 +79,84 @@ export const loginFormCode = (request: LoginFormRequest) => `(async ({ origin, w
   else form.requestSubmit();
   return found.kind;
 })(${JSON.stringify(request)})`;
+
+/** A login someone typed and sent. A page that asks for one part at a time leaves the other empty. */
+export interface TypedLogin {
+  readonly origin: string;
+  readonly username: string;
+  readonly password: string;
+}
+
+// A password someone chose to see is a text field from then on, so each one is remembered once it
+// is typed in. The set lives on the isolated world's global, which the page can't reach.
+const PASSWORD_FIELDS = `
+  const typed = (globalThis.controlPasswordFields ??= new Set());
+  const shown = (input) => input.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+  const passwords = () =>
+    [...document.querySelectorAll("input")].filter(
+      (input) => (input.type === "password" || typed.has(input)) && shown(input),
+    );`;
+
+/** Code for the page's isolated world: whether the page still shows a password field. */
+export const passwordShownCode = `(() => {${PASSWORD_FIELDS}
+  return passwords().length > 0;
+})()`;
+
+/**
+ * Code for the page's isolated world that resolves to the next {@link TypedLogin}: the form is
+ * sent, Enter is pressed in one of its fields, or a button is clicked with one filled in.
+ */
+export const typedLoginCode = `new Promise((resolve) => {${PASSWORD_FIELDS}
+  const named = (input) =>
+    (input.getAttribute("autocomplete") ?? "").toLowerCase().split(/\\s+/).includes("username");
+  const TEXT = ["text", "email", "tel"];
+  const read = () => {
+    const all = [...document.querySelectorAll("input")];
+    const filled = passwords().filter((input) => input.value !== "");
+    const password = filled.at(-1);
+    // A new password is typed twice; two that differ are an old one and a new one.
+    if (filled.length > 1 && filled.at(-2).value !== password.value) return null;
+    const before = password ? all.slice(0, all.indexOf(filled[0])) : [];
+    const username =
+      before.filter((input) => TEXT.includes(input.type) && shown(input) && input.value !== "").at(-1) ??
+      all.find((input) => named(input) && input.value !== "");
+    if (!password && !username) return null;
+    return {
+      origin: location.origin,
+      username: username?.value.trim() ?? "",
+      password: password?.value ?? "",
+    };
+  };
+  const listening = new AbortController();
+  const options = { capture: true, signal: listening.signal };
+  const send = () => {
+    const login = read();
+    if (!login) return;
+    listening.abort();
+    resolve(login);
+  };
+  const isPassword = (target) => target.type === "password" || typed.has(target);
+  const BUTTON = 'button, [role="button"], input[type="button"], input[type="submit"]';
+  document.addEventListener(
+    "input",
+    ({ target }) => {
+      if (target.type === "password") typed.add(target);
+    },
+    options,
+  );
+  document.addEventListener("submit", send, options);
+  document.addEventListener(
+    "keydown",
+    ({ key, target }) => {
+      if (key === "Enter" && (isPassword(target) || named(target))) send();
+    },
+    options,
+  );
+  document.addEventListener(
+    "click",
+    ({ target }) => {
+      if (target.closest(BUTTON)) send();
+    },
+    options,
+  );
+})`;

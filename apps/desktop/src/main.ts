@@ -71,6 +71,7 @@ import * as LinuxBrowserSecret from "./preview/BrowserImport/LinuxBrowserSecret.
 import * as BrowserSession from "./preview/BrowserSession.ts";
 import * as DesktopBrowserHost from "./preview/DesktopBrowserHost.ts";
 import * as LoginAutofill from "./logins/LoginAutofill.ts";
+import * as LoginOffers from "./logins/LoginOffers.ts";
 import * as LoginVault from "./logins/LoginVault.ts";
 import * as PreviewManager from "./preview/Manager.ts";
 import * as DesktopWindow from "./window/DesktopWindow.ts";
@@ -182,7 +183,7 @@ const layerDesktopPreview = PreviewManager.layer.pipe(
   Layer.provideMerge(layerDesktopFoundation),
 );
 
-const layerDesktopLogins = LoginAutofill.layer.pipe(
+const layerDesktopLogins = Layer.merge(LoginAutofill.layer, LoginOffers.layer).pipe(
   Layer.provideMerge(LoginVault.layer),
   Layer.provideMerge(layerDesktopFoundation),
 );

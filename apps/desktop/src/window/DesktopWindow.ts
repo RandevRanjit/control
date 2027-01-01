@@ -26,6 +26,7 @@ import {
   WINDOW_FULLSCREEN_STATE_CHANNEL,
 } from "../ipc/channels.ts";
 import * as LoginAutofill from "../logins/LoginAutofill.ts";
+import * as LoginOffers from "../logins/LoginOffers.ts";
 import * as PreviewManager from "../preview/Manager.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
@@ -84,7 +85,8 @@ type DesktopWindowRuntimeServices =
   | ElectronWindow.ElectronWindow
   | DesktopRendererHistory.DesktopRendererHistory
   | PreviewManager.PreviewManager
-  | LoginAutofill.LoginAutofill;
+  | LoginAutofill.LoginAutofill
+  | LoginOffers.LoginOffers;
 
 export type DesktopWindowError =
   | ElectronWindow.ElectronWindowCreateError
@@ -320,6 +322,7 @@ export const make = Effect.gen(function* () {
   const electronWindow = yield* ElectronWindow.ElectronWindow;
   const previewManager = yield* PreviewManager.PreviewManager;
   const loginAutofill = yield* LoginAutofill.LoginAutofill;
+  const loginOffers = yield* LoginOffers.LoginOffers;
   const desktopSettings = yield* DesktopAppSettings.DesktopAppSettings;
   const clientSettings = yield* DesktopClientSettings.DesktopClientSettings;
   const electronApp = yield* ElectronApp.ElectronApp;
@@ -609,6 +612,7 @@ export const make = Effect.gen(function* () {
     window.webContents.on("did-attach-webview", (_event, contents) => {
       installContextMenu(window, contents);
       loginAutofill.watch(contents);
+      loginOffers.watch(contents);
       void runPromise(previewManager.prepareWebview(contents));
     });
 

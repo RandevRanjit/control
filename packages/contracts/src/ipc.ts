@@ -1151,12 +1151,24 @@ export const DesktopSaveLoginInput = Schema.Struct({
 });
 export type DesktopSaveLoginInput = typeof DesktopSaveLoginInput.Type;
 
+/** A login someone just signed in with by hand, offered for saving. */
+export interface DesktopLoginOffer {
+  readonly origin: string;
+  readonly username: string;
+  /** The username already saved for this site, which saving replaces. */
+  readonly replaces: string | null;
+}
+
 export interface DesktopLoginsBridge {
   list: () => Promise<readonly DesktopSavedLogin[]>;
   save: (input: DesktopSaveLoginInput) => Promise<void>;
   remove: (origin: string) => Promise<void>;
   /** Uses a login the site turned down again. */
   retry: (origin: string) => Promise<void>;
+  /** Absent on desktop builds predating the offer. One offer per site; a later one replaces it. */
+  onOffer?: (listener: (offer: DesktopLoginOffer) => void) => () => void;
+  /** Saves the offered login, or drops it until Control restarts. */
+  answerOffer?: (input: { readonly origin: string; readonly save: boolean }) => Promise<void>;
 }
 
 export interface DesktopBridge {

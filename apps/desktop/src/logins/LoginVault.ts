@@ -64,6 +64,13 @@ export class LoginVault extends Context.Service<
       Option.Option<{ readonly username: string; readonly password: string }>,
       LoginVaultError
     >;
+    /** The username saved for that site, and whether the password is the same one. */
+    readonly compare: (
+      input: DesktopSaveLoginInput,
+    ) => Effect.Effect<
+      Option.Option<{ readonly username: string; readonly samePassword: boolean }>,
+      LoginVaultError
+    >;
     readonly markRefused: (
       origin: string,
       refused: boolean,
@@ -117,6 +124,12 @@ export const make = Effect.gen(function* () {
       Effect.succeed(logins.map((login) => (login.origin === origin ? change(login) : login))),
     );
 
+  const passwordOf = (login: LoginRecord) =>
+    Effect.fromResult(Base64.decode(login.encryptedPassword)).pipe(
+      Effect.flatMap(safeStorage.decryptString),
+      Effect.mapError(failed("decrypt")),
+    );
+
   return LoginVault.of({
     list: Effect.map(read, (logins) =>
       logins.map(({ origin, username, lastUsedAt, refusedAt }) => ({
@@ -149,13 +162,20 @@ export const make = Effect.gen(function* () {
     credentials: Effect.fn("LoginVault.credentials")(function* (origin) {
       const login = (yield* read).find((candidate) => candidate.origin === origin);
       if (login === undefined || login.refusedAt !== null) return Option.none();
-      const password = yield* Effect.fromResult(Base64.decode(login.encryptedPassword)).pipe(
-        Effect.flatMap(safeStorage.decryptString),
-        Effect.mapError(failed("decrypt")),
-      );
+      const password = yield* passwordOf(login);
       const lastUsedAt = yield* nowIso;
       yield* updateOne(origin, (current) => ({ ...current, lastUsedAt }));
       return Option.some({ username: login.username, password });
+    }),
+
+    compare: Effect.fn("LoginVault.compare")(function* ({ site, password }) {
+      const origin = loginOrigin(site);
+      const login = (yield* read).find((candidate) => candidate.origin === origin);
+      if (login === undefined) return Option.none();
+      return Option.some({
+        username: login.username,
+        samePassword: (yield* passwordOf(login)) === password,
+      });
     }),
 
     markRefused: Effect.fn("LoginVault.markRefused")(function* (origin, refused) {
@@ -175,6 +195,7 @@ export const layerTest = Layer.succeed(
     save: () => Effect.die("layerTest saves nothing"),
     remove: () => Effect.void,
     credentials: () => Effect.succeedNone,
+    compare: () => Effect.succeedNone,
     markRefused: () => Effect.void,
   }),
 );

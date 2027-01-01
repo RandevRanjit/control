@@ -31,26 +31,32 @@ function parseCsv(text: string): string[][] {
 }
 
 /**
- * The https logins in an export from the Passwords app (File → Export All Passwords), each with
- * the sign-in page's origin. Null when the file isn't one.
+ * The https logins in a password export, each with its site's origin, the last used first where the
+ * file says. Null when the file isn't one. Takes the Passwords app's (`Title,URL,Username,Password`),
+ * Zen's and Firefox's (`url,username,password,…,timeLastUsed`) and Chromium's
+ * (`name,url,username,password`).
  */
 export function readPasswordsExport(text: string) {
   const [header, ...rows] = parseCsv(text);
-  const column = (name: string) => header?.findIndex((cell) => cell.trim() === name) ?? -1;
-  const [title, url, username, password] = ["Title", "URL", "Username", "Password"].map(column);
-  if ([title, url, username, password].some((index) => index === undefined || index < 0)) {
-    return null;
-  }
-  return rows.flatMap((row) => {
-    const site = loginOrigin(row[url!] ?? "");
-    const entry = {
-      title: row[title!] ?? "",
-      site,
-      username: row[username!] ?? "",
-      password: row[password!] ?? "",
-    };
-    return site === null || entry.username === "" || entry.password === ""
-      ? []
-      : [{ ...entry, site }];
-  });
+  const names = header?.map((cell) => cell.trim().toLowerCase()) ?? [];
+  const url = names.indexOf("url");
+  const username = names.indexOf("username");
+  const password = names.indexOf("password");
+  if (url < 0 || username < 0 || password < 0) return null;
+  const title = names.findIndex((name) => name === "title" || name === "name");
+  const lastUsed = names.indexOf("timelastused");
+  const usedAt = (row: readonly string[]) => Number(row[lastUsed]) || 0;
+  return rows
+    .toSorted((one, other) => usedAt(other) - usedAt(one))
+    .flatMap((row) => {
+      const site = loginOrigin(row[url] ?? "");
+      const entry = {
+        title: row[title] ?? "",
+        username: row[username] ?? "",
+        password: row[password] ?? "",
+      };
+      return site === null || entry.username === "" || entry.password === ""
+        ? []
+        : [{ ...entry, site }];
+    });
 }

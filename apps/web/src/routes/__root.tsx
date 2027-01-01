@@ -1,4 +1,5 @@
 import { PermissionUpdateNotice } from "../components/PermissionUpdateNotice";
+import { LoginOfferNotice } from "../components/LoginOfferNotice";
 import { type ServerLifecycleWelcomePayload } from "@control/contracts";
 import { scopedProjectKey, scopeProjectRef } from "@control/client-runtime/environment";
 import {
@@ -247,6 +248,7 @@ function RootRouteView() {
           <SettleConfirmHost />
           <SlowRpcRequestToastCoordinator />
           <PermissionUpdateNotice />
+          <LoginOfferNotice />
           {primaryEnvironmentAuthenticated ? <LegacyThreadMigrationToast /> : null}
           <ProjectCloneToastCoordinator />
           <HostedStaticEnvironmentBootstrap />

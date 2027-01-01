@@ -72,7 +72,7 @@ export function LoginsSetting({ disabled }: { readonly disabled: boolean }) {
             <PlusIcon />
             Add
           </Button>
-          {/* The Passwords app's File → Export All Passwords. */}
+          {/* A password export from a browser or the Passwords app. */}
           <input
             ref={exportFile}
             type="file"
@@ -86,8 +86,9 @@ export function LoginsSetting({ disabled }: { readonly disabled: boolean }) {
                 if (logins === null) {
                   toastManager.add({
                     type: "error",
-                    title: "That isn't an export from the Passwords app",
-                    description: "In Passwords, choose File → Export All Passwords.",
+                    title: "That isn't a password export",
+                    description:
+                      "Export your passwords as a CSV file from your browser or the Passwords app.",
                   });
                 } else setImporting(logins);
               });

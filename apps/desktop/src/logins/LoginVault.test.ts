@@ -124,6 +124,25 @@ describe("LoginVault", () => {
     ),
   );
 
+  it.effect("compares a typed login with the saved one without using it", () =>
+    withVault(
+      Effect.gen(function* () {
+        const vault = yield* LoginVault.LoginVault;
+        assert.isTrue(Option.isNone(yield* vault.compare(login)));
+        yield* vault.save(login);
+        assert.deepEqual(
+          yield* vault.compare(login),
+          Option.some({ username: "ada", samePassword: true }),
+        );
+        assert.deepEqual(
+          yield* vault.compare({ ...login, username: "grace", password: "other" }),
+          Option.some({ username: "ada", samePassword: false }),
+        );
+        assert.isNull((yield* vault.list)[0]?.lastUsedAt);
+      }),
+    ),
+  );
+
   it.effect("saves nothing for an address that isn't https", () =>
     withVault(
       Effect.gen(function* () {

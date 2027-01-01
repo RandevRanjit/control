@@ -1,8 +1,11 @@
 // Design v1's shared parts (design/hybrid/v1/index.html). Each emits the
 // page's markup, so control-v1.css styles it as the design draws it.
+import { type ReactNode, type Ref, useEffect, useRef } from "react";
+
 import sprite from "../../control/sprite.svg?raw";
 
-import type { CardState } from "./cardState";
+import { bloom, type BloomKind } from "../../finish";
+import type { CardState, CardStateView } from "./cardState";
 
 /** The glyph sprite, inlined once at the app root so `<use href="#…">` resolves. */
 export function ControlSprite() {
@@ -19,11 +22,56 @@ export function Glyph(props: { readonly id: string; readonly className?: string 
 }
 
 /** `outside` is the open ring: a chat outside the sidebar's view, an asleep local model. */
-export function Lamp(props: { readonly st: CardState | "outside" }) {
+export function Lamp(props: {
+  readonly st: CardState | "outside";
+  readonly ref?: Ref<HTMLSpanElement>;
+}) {
   return (
-    <span className={`lamp st-${props.st}`} data-st={props.st} role="img" aria-label={props.st}>
+    <span
+      ref={props.ref}
+      className={`lamp st-${props.st}`}
+      data-st={props.st}
+      role="img"
+      aria-label={props.st}
+    >
       <i />
     </span>
+  );
+}
+
+/** What a card's change of state blooms as, if anything (finish.css): a turn ending, or needing you. */
+export function cardBloom(before: CardState, now: CardState): BloomKind | null {
+  if (before === now) return null;
+  if (now === "needs") return "needs";
+  if (before !== "working") return null;
+  if (now === "failed") return "failed";
+  // A chat on screen is read as it finishes, so it goes straight to idle.
+  return now === "done" || now === "idle" ? "done" : null;
+}
+
+/** A sidebar card's lamp: it rings, and a wash crosses the card, when the chat finishes or needs you. */
+export function CardLamp(props: { readonly card: CardStateView }) {
+  const { st, lamp } = props.card;
+  const ref = useRef<HTMLSpanElement>(null);
+  const shown = useRef(st);
+  useEffect(() => {
+    const kind = cardBloom(shown.current, st);
+    shown.current = st;
+    if (kind === null) return;
+    bloom({ ring: ref.current, wash: ref.current?.closest(".t3-card") ?? null, kind });
+  }, [st]);
+  return <Lamp ref={ref} st={lamp} />;
+}
+
+/** An icon button's glyph and the copy that glows behind it while it is on or hovered (finish.css). */
+export function Neon(props: { readonly children: ReactNode }) {
+  return (
+    <>
+      <i className="fx-ig" aria-hidden="true">
+        {props.children}
+      </i>
+      {props.children}
+    </>
   );
 }
 

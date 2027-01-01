@@ -34,6 +34,7 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -48,6 +49,7 @@ import {
   type RightPanelKind,
   type RightPanelSurface,
 } from "~/rightPanelStore";
+import { motionReduced } from "~/lib/motion";
 import { cn } from "~/lib/utils";
 import {
   resolveShortcutCommand,
@@ -55,6 +57,9 @@ import {
   type ShortcutMatchContext,
 } from "~/keybindings";
 import { readLocalApi } from "~/localApi";
+import { bloom } from "~/finish";
+import { Neon } from "~/components/control/bloom";
+import { type PanelActivity, type PanelLamp, usePanelLamps } from "~/components/control/panelLamps";
 import { MorphIcon } from "~/components/MorphIcon";
 import { AndroidIcon, AppleIcon } from "~/components/Icons";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
@@ -170,6 +175,8 @@ export interface PanelTabsConfig {
   /** Why a tab can't open here; a tab missing from this map can. */
   unavailable: Partial<Record<PanelTab, string>>;
   onSelect: (tab: PanelTab) => void;
+  /** What the thread did behind each tab, for its lamp. */
+  activity: PanelActivity;
 }
 
 /** §5.1's tabs, in order, with §20.2's icons and the command whose shortcut each tooltip names. */
@@ -558,6 +565,20 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
         ]
       : [];
   const canAdd = addActions.some((action) => action.available);
+
+  // A pane rises 4 px as its tab opens. Browser and Terminal draw outside the page's own paint
+  // (a webview, a canvas), so they stay put.
+  const contentRef = useRef<HTMLDivElement>(null);
+  const shownTab = useRef(tab);
+  useLayoutEffect(() => {
+    if (shownTab.current === tab) return;
+    shownTab.current = tab;
+    if (tab === null || tab === "browser" || tab === "terminal" || motionReduced()) return;
+    contentRef.current?.animate([{ translate: "0 4px", opacity: 0 }, {}], {
+      duration: 109.375,
+      easing: "cubic-bezier(.61,1,.88,1)",
+    });
+  }, [tab]);
   // Git switches its views with Graph | Diff | PR (design §5.2, §22); PR where pull requests can
   // be read.
   const gitPullRequest = tabSurfaces.find(
@@ -998,43 +1019,12 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
         data-right-panel-tabbar
       >
         {props.tabs ? (
-          <div className="hy-tabs h-full min-w-0 flex-1" role="tablist" aria-label="Panel">
-            {PANEL_TAB_LOOKS.map(({ tab: look, label, Icon, command }) => {
-              const reason = props.tabs!.unavailable[look];
-              const shortcut = shortcutLabelForCommand(props.keybindings, command);
-              return (
-                <Tooltip key={look}>
-                  <TooltipTrigger
-                    render={
-                      <button
-                        type="button"
-                        role="tab"
-                        className={cn(
-                          "hy-tab hy-ico",
-                          reason === undefined ? "cursor-pointer" : "opacity-40",
-                          ownsDesktopTitleBar && "[-webkit-app-region:no-drag]",
-                        )}
-                        aria-label={label}
-                        aria-selected={look === tab}
-                        aria-disabled={reason === undefined ? undefined : true}
-                        onClick={() => {
-                          if (reason === undefined) props.tabs!.onSelect(look);
-                        }}
-                      >
-                        <Icon className="gi" />
-                      </button>
-                    }
-                  />
-                  <TooltipPopup side="bottom">
-                    {reason === undefined ? label : `${label}: ${reason}`}
-                    {shortcut === null ? null : (
-                      <span className="ml-1.5 font-mono text-muted-foreground">{shortcut}</span>
-                    )}
-                  </TooltipPopup>
-                </Tooltip>
-              );
-            })}
-          </div>
+          <PanelTabStrip
+            tabs={props.tabs}
+            showing={props.open !== false}
+            keybindings={props.keybindings}
+            ownsDesktopTitleBar={ownsDesktopTitleBar}
+          />
         ) : (
           chips
         )}
@@ -1087,7 +1077,11 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
       ) : null}
       {/* isolate: a surface's own layers (the browser's control bar is z-20) stay under the
           tab row's popover. */}
-      <div className="isolate flex min-h-0 flex-1 flex-col" data-right-panel-surface-content>
+      <div
+        ref={contentRef}
+        className="isolate flex min-h-0 flex-1 flex-col"
+        data-right-panel-surface-content
+      >
         <RightPanelToolsSlot value={toolsSlot}>
           <RightPanelChipsSlot value={chipsSlotValue}>{props.children}</RightPanelChipsSlot>
         </RightPanelToolsSlot>
@@ -1095,6 +1089,121 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
     </PreviewPanelShell>
   );
 }
+
+/**
+ * The panel's five tabs (§5.1). The open tab's pill and underline are one piece that slides to the
+ * tab picked, and each tab's icon carries a lamp for what is behind it (panelLamps.ts).
+ */
+function PanelTabStrip(props: {
+  readonly tabs: PanelTabsConfig;
+  readonly showing: boolean;
+  readonly keybindings: ResolvedKeybindingsConfig;
+  readonly ownsDesktopTitleBar: boolean;
+}) {
+  const { tabs, showing } = props;
+  const open = showing ? tabs.selected : null;
+  const lamps = usePanelLamps(tabs.activity, open);
+  const stripRef = useRef<HTMLDivElement>(null);
+  const selected = tabs.selected;
+
+  useLayoutEffect(() => {
+    const strip = stripRef.current;
+    if (strip === null) return;
+    const place = (slide: boolean) => {
+      const tab = strip.querySelector<HTMLElement>('[aria-selected="true"]');
+      if (tab === null || strip.clientWidth === 0) return;
+      const left = tab.offsetLeft;
+      const before = Number.parseFloat(strip.style.getPropertyValue("--l"));
+      // No direction, no travel: the first placement and a resize put the pill where it belongs.
+      if (!slide || Number.isNaN(before)) delete strip.dataset.dir;
+      else if (left !== before) strip.dataset.dir = left > before ? "r" : "l";
+      strip.style.setProperty("--l", `${left}px`);
+      strip.style.setProperty("--r", `${strip.clientWidth - left - tab.offsetWidth}px`);
+    };
+    place(true);
+    let first = true;
+    const observer = new ResizeObserver(() => {
+      if (!first) place(false);
+      first = false;
+    });
+    observer.observe(strip);
+    return () => observer.disconnect();
+  }, [selected]);
+
+  const shown = useRef({ threadKey: tabs.activity.threadKey, lamps });
+  useEffect(() => {
+    const before = shown.current;
+    shown.current = { threadKey: tabs.activity.threadKey, lamps };
+    if (before.threadKey !== tabs.activity.threadKey) return;
+    for (const { tab } of PANEL_TAB_LOOKS) {
+      const lamp = lamps[tab];
+      if ((lamp === "new" || lamp === "failed") && before.lamps[tab] !== lamp) {
+        bloom({ ring: stripRef.current?.querySelector(`[data-tab="${tab}"]`) ?? null, kind: lamp });
+      }
+    }
+  }, [lamps, tabs.activity.threadKey]);
+
+  return (
+    <div
+      ref={stripRef}
+      className="hy-tabs h-full min-w-0 flex-1"
+      role="tablist"
+      aria-label="Panel"
+      data-lamp={lamps[selected]}
+    >
+      <i className="fx-tabpill" aria-hidden="true" />
+      {PANEL_TAB_LOOKS.map(({ tab: look, label, Icon, command }) => {
+        const reason = tabs.unavailable[look];
+        const shortcut = shortcutLabelForCommand(props.keybindings, command);
+        const lamp = lamps[look];
+        return (
+          <Tooltip key={look}>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  role="tab"
+                  className={cn(
+                    "hy-tab hy-ico",
+                    reason === undefined ? "cursor-pointer" : "opacity-40",
+                    props.ownsDesktopTitleBar && "[-webkit-app-region:no-drag]",
+                  )}
+                  aria-label={lamp === undefined ? label : `${label}, ${PANEL_LAMP_WORDS[lamp]}`}
+                  aria-selected={look === selected}
+                  aria-disabled={reason === undefined ? undefined : true}
+                  data-tab={look}
+                  data-lamp={lamp}
+                  onClick={() => {
+                    if (reason === undefined) tabs.onSelect(look);
+                  }}
+                >
+                  <Neon>
+                    <Icon className="gi" />
+                  </Neon>
+                </button>
+              }
+            />
+            <TooltipPopup side="bottom">
+              {reason === undefined ? label : `${label}: ${reason}`}
+              {lamp === undefined ? null : (
+                <span className="ml-1.5 text-muted-foreground">{PANEL_LAMP_WORDS[lamp]}</span>
+              )}
+              {shortcut === null ? null : (
+                <span className="ml-1.5 font-mono text-muted-foreground">{shortcut}</span>
+              )}
+            </TooltipPopup>
+          </Tooltip>
+        );
+      })}
+    </div>
+  );
+}
+
+const PANEL_LAMP_WORDS: Record<PanelLamp, string> = {
+  working: "in use",
+  new: "new",
+  failed: "failed",
+};
 
 function DeviceTabTooltip(props: {
   surface: Extract<RightPanelSurface, { kind: "device" }>;

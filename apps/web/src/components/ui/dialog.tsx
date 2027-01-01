@@ -12,6 +12,7 @@ import {
   DIALOG_MOBILE_SHEET_CLASS,
   DIALOG_POPUP_CLASS,
 } from "~/components/ui/dialog-styles";
+import { renderScrim } from "~/components/ui/dialog-behind";
 import { ScrollArea } from "~/components/ui/scroll-area";
 
 const Dialog = DialogPrimitive.Root;
@@ -39,6 +40,7 @@ function DialogBackdrop({
         className,
       )}
       data-slot="dialog-backdrop"
+      {...(variant === "media" ? {} : { render: renderScrim })}
       {...props}
     />
   );

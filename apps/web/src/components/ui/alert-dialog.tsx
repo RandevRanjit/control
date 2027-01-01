@@ -3,6 +3,7 @@
 import { AlertDialog as AlertDialogPrimitive } from "@base-ui/react/alert-dialog";
 
 import { cn } from "~/lib/utils";
+import { renderScrim } from "~/components/ui/dialog-behind";
 import {
   DIALOG_BACKDROP_CLASS,
   DIALOG_MOBILE_SHEET_CLASS,
@@ -19,6 +20,7 @@ function AlertDialogBackdrop({ className, ...props }: AlertDialogPrimitive.Backd
       forceRender
       className={cn(DIALOG_BACKDROP_CLASS, className)}
       data-slot="alert-dialog-backdrop"
+      render={renderScrim}
       {...props}
     />
   );

@@ -44,6 +44,8 @@ export function OutputsPanel(props: {
     [props.runs, props.messages, props.htmlRenders, props.filed],
   );
   const items = turns.flatMap((turn) => turn.items);
+  // What was here when the panel opened; a later one rises in (finish.css).
+  const [firstIds] = useState(() => new Set(items.map((item) => item.id)));
   const [pickedId, setPickedId] = useState<string | null>(null);
   // Until something is picked, the newest thing is.
   const picked = items.find((item) => item.id === pickedId) ?? items[0] ?? null;
@@ -99,6 +101,7 @@ export function OutputsPanel(props: {
                           role="listitem"
                           className="dp-o w-full cursor-pointer text-left"
                           data-on={item.id === picked?.id ? "" : undefined}
+                          data-new={firstIds.has(item.id) ? undefined : ""}
                           onClick={() => setPickedId(item.id)}
                         >
                           <PierreEntryIcon

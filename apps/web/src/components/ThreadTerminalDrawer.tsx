@@ -43,6 +43,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { Neon } from "~/components/control/bloom";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { Button } from "~/components/ui/button";
 import { PanelTabCloseButton } from "~/components/ui/panel-tab-close-button";
@@ -1513,7 +1514,9 @@ export default function ThreadTerminalDrawer({
         onClick={onSplitTerminalAction}
         label={splitTerminalActionLabel}
       >
-        <SquareSplitHorizontal className="size-3.5" />
+        <Neon>
+          <SquareSplitHorizontal className="size-3.5" />
+        </Neon>
       </TerminalActionButton>
       <TerminalActionButton
         disabled={!canOperateTerminal}
@@ -1524,7 +1527,9 @@ export default function ThreadTerminalDrawer({
         onClick={onSplitTerminalVerticalAction}
         label={splitTerminalVerticalActionLabel}
       >
-        <SquareSplitVertical className="size-3.5" />
+        <Neon>
+          <SquareSplitVertical className="size-3.5" />
+        </Neon>
       </TerminalActionButton>
       <TerminalActionButton
         disabled={!canOperateTerminal}
@@ -1532,7 +1537,9 @@ export default function ThreadTerminalDrawer({
         onClick={onNewTerminalAction}
         label={newTerminalActionLabel}
       >
-        <Plus className="size-3.5" />
+        <Neon>
+          <Plus className="size-3.5" />
+        </Neon>
       </TerminalActionButton>
       <TerminalActionButton
         disabled={!canOperateTerminal}

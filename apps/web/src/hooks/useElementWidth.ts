@@ -1,4 +1,5 @@
 import { useLayoutEffect, useState } from "react";
+import { layoutRect } from "../finish";
 
 export function useElementWidth<T extends HTMLElement>() {
   const [element, setElement] = useState<T | null>(null);
@@ -11,7 +12,7 @@ export function useElementWidth<T extends HTMLElement>() {
       setWidth((currentWidth) => (currentWidth === nextWidth ? currentWidth : nextWidth));
     };
 
-    update(element.getBoundingClientRect().width);
+    update(layoutRect(element).width);
     if (typeof ResizeObserver === "undefined") return;
 
     const observer = new ResizeObserver(([entry]) => {

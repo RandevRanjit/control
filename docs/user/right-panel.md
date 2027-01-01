@@ -20,6 +20,10 @@ The right panel sits beside a thread. Open it with the panel toggle in the threa
   work. Each file is marked M, A, D or R. **PR** holds the pull requests.
 - **Terminal**: the thread's own shells.
 
+A tab's icon glows when something is behind it: blue while the agent is using it or a command runs
+there, green for a result you haven't opened yet, and red when a shell ended badly. Opening the tab
+clears it.
+
 With nothing open, the panel shows Git. A tab remembers what it last showed. When a tab holds more
 than one page, file or shell, they show as a row under the tabs; middle-click one or use its menu to
 close it. `mod+t` opens a new page, or a new shell while Terminal is on show. The command palette

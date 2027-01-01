@@ -4,6 +4,7 @@ import { MorphIcon } from "~/components/MorphIcon";
 import { memo, type ReactElement, type ReactNode } from "react";
 
 import type { ThreadPanelPresentation } from "../../rightPanelLayout";
+import { Neon } from "../control/bloom";
 import { PopoverCreateHandle, PopoverTrigger } from "../ui/popover";
 import { Toggle } from "../ui/toggle";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -54,7 +55,9 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
       data-on={threadPanelOpen ? "" : undefined}
       aria-label="Toggle thread details panel"
     >
-      <SquareMenuIcon className="t3g" />
+      <Neon>
+        <SquareMenuIcon className="t3g" />
+      </Neon>
     </button>
   );
   const threadPanelTooltip = (trigger: ReactElement) => (
@@ -84,7 +87,9 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
               />
             }
           >
-            <CommandIcon className="t3g" />
+            <Neon>
+              <CommandIcon className="t3g" />
+            </Neon>
           </TooltipTrigger>
           <TooltipPopup side="bottom">
             Command palette{commandPaletteShortcutLabel ? ` (${commandPaletteShortcutLabel})` : ""}
@@ -110,7 +115,9 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
               aria-label="Toggle right panel"
               disabled={!rightPanelAvailable}
             >
-              <PanelRightIcon className="t3g" />
+              <Neon>
+                <PanelRightIcon className="t3g" />
+              </Neon>
             </button>
           </TooltipTrigger>
           <TooltipPopup side="bottom">

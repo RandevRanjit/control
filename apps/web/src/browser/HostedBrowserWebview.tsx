@@ -6,7 +6,14 @@ import type {
   ScopedThreadRef,
 } from "@control/contracts";
 import { useShallow } from "zustand/react/shallow";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  type CSSProperties,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import { previewBridge } from "~/components/preview/previewBridge";
 import { usePreviewBridge } from "~/components/preview/usePreviewBridge";
@@ -333,8 +340,17 @@ export function HostedBrowserWebview(props: {
   return (
     <div
       ref={wrapperRef}
+      // The page floats outside the app's root, so it stands back behind a dialog on the root's
+      // own origin (finish.css).
       className="fixed overflow-hidden bg-muted/35"
-      style={{ ...wrapperStyle, overscrollBehavior: "contain" }}
+      data-fx-behind={active ? "" : undefined}
+      style={
+        {
+          ...wrapperStyle,
+          overscrollBehavior: "contain",
+          "--fx-origin": `calc(50vw - ${wrapperStyle.left}px) calc(40dvh - ${wrapperStyle.top}px)`,
+        } as CSSProperties
+      }
       onScroll={syncContentPresentation}
       data-preview-rendering={renderingActive ? "active" : "suspended"}
       data-preview-viewport={runtimeTabId}

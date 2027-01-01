@@ -1,3 +1,5 @@
+import { layoutRect } from "../../finish";
+
 // Design v1's dashed turn line (§4.4, `dashes()` in v1/behaviour.js), fitted
 // over the timeline's flat rows: a turn is a prompt row and the rows after it,
 // so each row draws its own segment of the turn's line, phase-shifted so the
@@ -82,14 +84,14 @@ function fitPiece(
 export function fitTimelineTurnLines(root: HTMLElement): void {
   const measured = Array.from(root.querySelectorAll<HTMLElement>("[data-timeline-row-kind]"))
     .map((element) => {
-      const box = element.getBoundingClientRect();
+      const box = layoutRect(element);
       const ask = element.querySelector(".d-q > .d-pin");
       const reply = element.querySelector(".d-say > .d-pin");
       const row: TurnLineRow = {
         top: box.top,
         height: box.height,
-        askPin: ask ? ask.getBoundingClientRect().top : null,
-        replyPin: reply ? reply.getBoundingClientRect().top : null,
+        askPin: ask ? layoutRect(ask).top : null,
+        replyPin: reply ? layoutRect(reply).top : null,
       };
       return { element, row };
     })

@@ -1,3 +1,4 @@
+import { layoutRect } from "../finish";
 import { ThreadFind, ThreadFindCanvas, type ThreadFindControls } from "./chat/ThreadFindProvider";
 import { ChatColumnGlide } from "./chat/ChatCanvas";
 import { THREAD_FIND_BAR_RESERVED_HEIGHT } from "./chat/ThreadFindBar";
@@ -296,6 +297,8 @@ import { BranchToolbar, type BranchToolbarHandle } from "./BranchToolbar";
 import { ContextBar } from "./control/ContextBar";
 import { type HeadActions, HeadLoads } from "./control/HeadLoads";
 import { headAgents } from "./control/headAgents.logic";
+import { type PanelActivity, panelActivity, TerminalLampTracker } from "./control/panelLamps";
+import { ThreadRunMark } from "./control/ThreadRunMark";
 import { turnTotalsByRun, type TurnTotals } from "./control/turnTotals";
 import { makeWorkspaceFileDropHandlers } from "./chat/workspaceFileDrop";
 import { isEditableFocused } from "../lib/editableFocus";
@@ -2251,6 +2254,10 @@ export default function ChatView(props: ChatViewProps) {
     }
     return labels;
   }, [activeThreadKnownSessions]);
+  const activeTerminalSummaries = useMemo(
+    () => activeThreadKnownSessions.flatMap(({ state }) => state.summary ?? []),
+    [activeThreadKnownSessions],
+  );
   const activeThreadRef = useActiveThreadRef(activeThread);
   const activeThreadKey = activeThreadRef ? scopedThreadKey(activeThreadRef) : null;
   const activeEnvironmentServerBrowser = useEnvironmentSupportsServerBrowser(
@@ -3556,6 +3563,18 @@ export default function ChatView(props: ChatViewProps) {
     isConnecting ||
     isCompacting ||
     runlessWorkStartedAt !== null;
+  const panelItemActivity = useMemo(
+    () => panelActivity(serverVisibleTurnItems, phase === "running"),
+    [phase, serverVisibleTurnItems],
+  );
+  const panelTabActivity = useMemo<PanelActivity>(() => {
+    const working = new Set<PanelTab>();
+    if (panelItemActivity.browserWorking) working.add("browser");
+    if (activeTerminalSummaries.some((terminal) => terminal.hasRunningSubprocess)) {
+      working.add("terminal");
+    }
+    return { threadKey: activeThreadKey, working, results: panelItemActivity.results };
+  }, [activeTerminalSummaries, activeThreadKey, panelItemActivity]);
   const activeLoads =
     serverProjection?.providerThreads.find(
       (thread) => thread.id === serverProjection.thread.activeProviderThreadId,
@@ -7027,14 +7046,14 @@ export default function ChatView(props: ChatViewProps) {
   useLayoutEffect(() => {
     if (!composerOverlayElement) return;
     composerTimelineInsetRef.current = 0;
-    publishComposerOverlayHeight(composerOverlayElement.getBoundingClientRect().height);
+    publishComposerOverlayHeight(layoutRect(composerOverlayElement).height);
   }, [activeThreadKey, composerOverlayElement, publishComposerOverlayHeight]);
 
   useLayoutEffect(() => {
     if (!composerOverlayElement) return;
 
     const updateHeight = () => {
-      publishComposerOverlayHeight(composerOverlayElement.getBoundingClientRect().height);
+      publishComposerOverlayHeight(layoutRect(composerOverlayElement).height);
     };
 
     updateHeight();
@@ -7053,7 +7072,7 @@ export default function ChatView(props: ChatViewProps) {
     composerMountedRef.current = composerMounted;
     if (!composerOverlayElement) return;
     composerTimelineInsetRef.current = 0;
-    publishComposerOverlayHeight(composerOverlayElement.getBoundingClientRect().height);
+    publishComposerOverlayHeight(layoutRect(composerOverlayElement).height);
   }, [composerMounted, composerOverlayElement, publishComposerOverlayHeight]);
   const openPanelPullRequestUrl = useOpenPanelPullRequestUrl(activeThreadRef);
   const activeThreadReferenceCopyTarget = useMemo(
@@ -11081,6 +11100,7 @@ export default function ChatView(props: ChatViewProps) {
         : { id: "outputs", kind: "outputs" });
   const browserTabOpens = canOperatePreview && browserAvailable;
   const rightPanelTabs: PanelTabsConfig = {
+    activity: panelTabActivity,
     selected: panelTabOf(shownRightPanelSurface.kind),
     shownKind: shownRightPanelSurface.kind,
     unavailable: Object.fromEntries(
@@ -11428,6 +11448,13 @@ export default function ChatView(props: ChatViewProps) {
       ref={workspaceLayoutRef}
       className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background"
     >
+      <ThreadRunMark
+        threadKey={activeThreadKey}
+        working={isWorking && !isRevertingCheckpoint}
+        needsYou={activePendingApproval !== null || activePendingUserInput !== null}
+        completed={activeActivityRun?.status === "completed"}
+      />
+      <TerminalLampTracker threadKey={activeThreadKey} terminals={activeTerminalSummaries} />
       <Dialog
         open={
           deviceSetupThread !== null &&

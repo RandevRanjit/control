@@ -2,6 +2,8 @@
 
 import { useLayoutEffect, useRef } from "react";
 
+import { layoutRect } from "~/finish";
+
 import { acquireBrowserSurface } from "./browserSurfaceStore";
 
 export function BrowserSurfaceSlot(props: {
@@ -34,7 +36,7 @@ export function BrowserSurfaceSlot(props: {
     const slide = { frame: 0, shown: false };
     const update = () => {
       cancelAnimationFrame(slide.frame);
-      const rect = element.getBoundingClientRect();
+      const rect = layoutRect(element);
       const presentation = presentationRef.current;
       // A sliding panel carries the slot along without resizing it, so the page follows each
       // frame, and stays on a closing panel until it has gone.

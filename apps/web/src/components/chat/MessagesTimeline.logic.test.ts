@@ -27,6 +27,7 @@ import { serializeAssistantCitation } from "@control/shared/assistantCitations";
 import {
   computeStableMessagesTimelineRows,
   computeMessageDurationStart,
+  deriveContinuingMessageId,
   deriveMessagesTimelineRows,
   deriveMessagesTimelineRowsWithState,
   shouldCollapseUserMessage,
@@ -651,6 +652,57 @@ describe("deriveMessagesTimelineRows", () => {
     }
     // Presentation must not rewrite the retained provider lifecycle.
     expect(first.kind === "work" && first.entry.toolLifecycleStatus).toBe("inProgress");
+  });
+
+  it("names the reply the agent is still adding to, and none once it moves on or stops", () => {
+    const runId = RunId.make("continuing-run");
+    const at = "2026-10-01T06:19:10Z";
+    const message = (id: string, role: "user" | "assistant"): TimelineEntry => ({
+      kind: "message",
+      id,
+      createdAt: at,
+      message: {
+        id: MessageId.make(id),
+        role,
+        text: id,
+        runId,
+        streaming: false,
+        createdAt: at,
+        updatedAt: at,
+      },
+    });
+    const tool: TimelineEntry = {
+      kind: "work",
+      id: "tool",
+      createdAt: at,
+      entry: {
+        id: "tool",
+        runId,
+        createdAt: at,
+        label: "Running cat",
+        tone: "tool",
+        command: "cat file",
+        toolLifecycleStatus: "inProgress",
+      },
+    };
+    const continuing = (timelineEntries: ReadonlyArray<TimelineEntry>, isWorking = true) =>
+      deriveContinuingMessageId(
+        deriveMessagesTimelineRows({
+          timelineEntries,
+          runningRunId: isWorking ? runId : null,
+          isWorking,
+          activeTurnStartedAt: at,
+          turnDiffSummaries: [],
+          supportsConversationRollback: false,
+        }),
+      );
+    const prompt = message("prompt", "user");
+    const reply = message("reply", "assistant");
+    expect(continuing([prompt])).toBeNull();
+    expect(continuing([prompt, reply])).toBe("reply");
+    expect(continuing([prompt, reply, tool])).toBeNull();
+    expect(continuing([prompt, reply, message("next", "assistant")])).toBe("next");
+    expect(continuing([prompt, reply], false)).toBeNull();
   });
 
   it("shows the CUA action title for a retained tool item", () => {

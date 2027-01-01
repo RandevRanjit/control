@@ -11,6 +11,7 @@ import {
   syncDocumentWindowControlsOverlayClass,
 } from "./lib/windowControlsOverlay";
 import { AppRoot } from "./AppRoot";
+import { installFinish } from "./finish";
 import { clearChunkReloadGuard, reloadOnceForChunkLoadError } from "./lib/chunkReloadGuard";
 
 // Electron loads the app from a file-backed shell, so hash history avoids path resolution issues.
@@ -34,6 +35,8 @@ window.addEventListener("vite:preloadError", (event) => {
     event.preventDefault();
   }
 });
+
+installFinish();
 
 const app = <AppRoot router={router} />;
 

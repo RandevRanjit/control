@@ -1,6 +1,7 @@
 import type { DevicePlatform, EnvironmentId } from "@control/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
+import { layoutRect } from "~/finish";
 import { cn } from "~/lib/utils";
 import { Button } from "~/components/ui/button";
 import { refreshDeviceHubAccess, useDeviceHubAccess } from "~/state/device";
@@ -222,7 +223,7 @@ export function DeviceStreamView(props: {
     const element = hostRef.current;
     if (!element) return;
     const update = () => {
-      const rect = element.getBoundingClientRect();
+      const rect = layoutRect(element);
       setHost((current) =>
         current.width === rect.width && current.height === rect.height
           ? current

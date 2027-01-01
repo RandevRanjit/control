@@ -1,4 +1,5 @@
 import { formatProviderSkillDisplayName } from "@control/shared/inlineSkills";
+import { layoutRect } from "../../finish";
 import { DESKTOP_PASTE_AS_TEXT_EVENT } from "../../lib/desktopPasteAsText";
 import { runtimeModeConfig, runtimeModeOptions as runtimeModes } from "./runtimeModeConfig";
 import { isLocalEnvironmentDisabled } from "../../localEnvironment";
@@ -546,23 +547,29 @@ function useComposerRestingTransition(
       const shell = element.closest<HTMLElement>('[data-slot="composer-shell"]');
       const modelStrip = shell?.querySelector<HTMLElement>('[data-composer-model-strip="true"]');
       const interruptedStripHeight =
-        animationRef.current && modelStrip ? modelStrip.getBoundingClientRect().height : null;
+        animationRef.current && modelStrip ? layoutRect(modelStrip).height : null;
       const interruptedAnimation = animationRef.current;
       const interruptedPromptTop = interruptedAnimation
-        ? (prompt?.getBoundingClientRect().top ?? null)
+        ? prompt
+          ? layoutRect(prompt).top
+          : null
         : null;
       const interruptedActionTop = interruptedAnimation
-        ? (action?.getBoundingClientRect().top ?? null)
+        ? action
+          ? layoutRect(action).top
+          : null
         : null;
       const interruptedControlsLeft = interruptedAnimation
-        ? (controls?.getBoundingClientRect().left ?? null)
+        ? controls
+          ? layoutRect(controls).left
+          : null
         : null;
       const interruptedControlsTop = interruptedAnimation
-        ? (controls?.getBoundingClientRect().top ?? null)
+        ? controls
+          ? layoutRect(controls).top
+          : null
         : null;
-      const interruptedHeight = interruptedAnimation
-        ? element.getBoundingClientRect().height
-        : null;
+      const interruptedHeight = interruptedAnimation ? layoutRect(element).height : null;
       const interruptedTargetHeight = animationTargetHeightRef.current;
       const interruptedCurrentTime =
         typeof interruptedAnimation?.currentTime === "number"
@@ -587,25 +594,25 @@ function useComposerRestingTransition(
       }
       clearTransitionStyles();
 
-      const nextRect = element.getBoundingClientRect();
+      const nextRect = layoutRect(element);
       const nextHeight = nextRect.height;
-      const nextModelStripHeight = modelStrip?.getBoundingClientRect().height ?? null;
+      const nextModelStripHeight = modelStrip ? layoutRect(modelStrip).height : null;
       // The chat view resize-observes the overlay to place the timeline
       // inset, the scroll-to-end pill, and the mini player. Publishing the
       // destination height here turns that feedback into one update instead
       // of a ChatView re-render on every animation frame.
       const overlay = element.closest<HTMLElement>('[data-chat-composer-overlay="true"]');
-      const overlayRect = overlay?.getBoundingClientRect();
+      const overlayRect = overlay ? layoutRect(overlay) : null;
       const overlayHeight = overlayRect?.height ?? null;
       if (overlayHeight !== null) {
         onOverlayHeightChange(overlayHeight);
       }
-      const nextPromptRect = prompt?.getBoundingClientRect() ?? null;
+      const nextPromptRect = prompt ? layoutRect(prompt) : null;
       const nextPromptTop = nextPromptRect?.top ?? null;
-      const nextActionTop = action?.getBoundingClientRect().top ?? null;
-      const nextControlsRect = controls?.getBoundingClientRect() ?? null;
+      const nextActionTop = action ? layoutRect(action).top : null;
+      const nextControlsRect = controls ? layoutRect(controls) : null;
       const nextControlsTop = nextControlsRect?.top ?? null;
-      const footerBottom = footer ? nextRect.bottom - footer.getBoundingClientRect().bottom : 1;
+      const footerBottom = footer ? nextRect.bottom - layoutRect(footer).bottom : 1;
       const previousHeight = interruptedHeight ?? previousHeightRef.current;
       const targetChanged =
         interruptedTargetHeight === null || Math.abs(interruptedTargetHeight - nextHeight) >= 0.5;

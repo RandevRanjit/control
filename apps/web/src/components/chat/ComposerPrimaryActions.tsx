@@ -1,4 +1,4 @@
-import { memo, type MouseEventHandler, type PointerEventHandler } from "react";
+import { memo, type MouseEventHandler, type PointerEventHandler, useEffect, useState } from "react";
 import { CheckIcon, ChevronDownIcon, ChevronLeftIcon, Minimize2Icon, PlayIcon } from "lucide-react";
 import { CornerUpRight, ListPlus } from "lucide";
 import { MorphIcon } from "~/components/MorphIcon";
@@ -16,6 +16,39 @@ import {
   alternateComposerDispatchAction,
   resolveComposerDispatchMode,
 } from "@control/client-runtime/state/composer-dispatch";
+
+const SENT_MS = 440;
+
+/** When the message now leaving was sent, for as long as its arrow takes to go. */
+function useSentAt(isSendBusy: boolean): number | null {
+  const [sent, setSent] = useState<{ readonly busy: boolean; readonly at: number | null }>({
+    busy: isSendBusy,
+    at: null,
+  });
+  if (sent.busy !== isSendBusy) {
+    setSent({ busy: isSendBusy, at: isSendBusy ? performance.now() : sent.at });
+  }
+  useEffect(() => {
+    if (sent.at === null) return;
+    const timer = setTimeout(() => setSent((current) => ({ ...current, at: null })), SENT_MS);
+    return () => clearTimeout(timer);
+  }, [sent.at]);
+  return sent.at;
+}
+
+function SendArrow() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+      <path
+        d="M7 11.5V2.5M7 2.5L3 6.5M7 2.5L11 6.5"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
 
 interface PendingActionState {
   questionIndex: number;
@@ -131,6 +164,15 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
     environmentIdentificationMode === "artwork",
   );
 
+  // The arrow leaves the button as the message does, whichever glyph the button shows next.
+  const sentAt = useSentAt(isSendBusy);
+  const sentArrow =
+    sentAt === null ? null : (
+      <span key={sentAt} className="fx-sent" aria-hidden="true">
+        <SendArrow />
+      </span>
+    );
+
   const renderStopGenerationButton = (insidePendingAction: boolean) => (
     <Tooltip key="interrupt">
       <TooltipTrigger
@@ -138,10 +180,8 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
           <button
             type="button"
             // Design v1's send / interrupt (§4.6): a 32 px ink circle; interrupt holds a square.
-            className={cn(
-              "t3-send cursor-pointer transition-transform duration-150 hover:scale-105",
-              insidePendingAction && "sm:size-7",
-            )}
+            className={cn("t3-send cursor-pointer", insidePendingAction && "sm:size-7")}
+            data-sent={sentAt === null ? undefined : ""}
             {...pointerFocusProps}
             disabled={!canOperateThread}
             onClick={() => {
@@ -152,6 +192,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
         }
       >
         <i aria-hidden="true" />
+        {sentArrow}
       </TooltipTrigger>
       <TooltipPopup>Interrupt</TooltipPopup>
     </Tooltip>
@@ -311,8 +352,9 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   const sendButton = (
     <button
       type={showResume ? "button" : "submit"}
+      data-sent={sentAt === null ? undefined : ""}
       className={cn(
-        "t3-send relative isolate overflow-hidden transition-transform duration-150 enabled:cursor-pointer hover:scale-105 disabled:pointer-events-none disabled:opacity-64 disabled:hover:scale-100 [&_svg]:pointer-events-none",
+        "t3-send isolate enabled:cursor-pointer disabled:pointer-events-none [&_svg]:pointer-events-none",
         stageBackdropVariant
           ? "bg-transparent text-white enabled:hover:brightness-110"
           : "text-(--field)",
@@ -342,16 +384,9 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
       ) : isRunning ? (
         <MorphIcon className="size-4" icon={isQueuing ? ListPlus : CornerUpRight} />
       ) : (
-        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
-          <path
-            d="M7 11.5V2.5M7 2.5L3 6.5M7 2.5L11 6.5"
-            stroke="currentColor"
-            strokeWidth="1.8"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
+        <SendArrow />
       )}
+      {sentArrow}
     </button>
   );
 

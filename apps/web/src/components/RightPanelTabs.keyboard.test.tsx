@@ -11,6 +11,7 @@ import {
 
 import type { PanelTab } from "~/rightPanelStore";
 
+import type { PanelActivity } from "./control/panelLamps";
 import { RightPanelTabs } from "./RightPanelTabs";
 import { RightPanelChipsSlot, RightPanelToolsSlot } from "./rightPanelToolsSlot";
 
@@ -37,6 +38,10 @@ beforeEach(() => {
   Object.defineProperty(Element.prototype, "getAnimations", {
     configurable: true,
     value: () => [],
+  });
+  Object.defineProperty(Element.prototype, "animate", {
+    configurable: true,
+    value: () => undefined,
   });
   Object.defineProperty(Element.prototype, "scrollIntoView", {
     configurable: true,
@@ -117,6 +122,7 @@ async function renderPanel(
             "diff",
           unavailable: {},
           onSelect: noop,
+          activity: { threadKey: null, working: new Set(), results: {} },
         }}
         {...overrides}
       >
@@ -446,5 +452,31 @@ describe("Terminal's tabs", () => {
     );
     const split = container.querySelector("[aria-label='Split terminal']");
     expect(split?.closest("[data-right-panel-subtabs]")).not.toBeNull();
+  });
+});
+
+describe("the panel's own tabs", () => {
+  const tab = (name: string) => container.querySelector(`.hy-tabs [data-tab="${name}"]`);
+  const show = (selected: PanelTab, activity: PanelActivity) =>
+    renderPanel({
+      tabs: { selected, shownKind: "diff", unavailable: {}, onSelect: noop, activity },
+    });
+
+  it("say what is behind them, and ring once when a result arrives", async () => {
+    const quiet = { threadKey: "a", working: new Set<PanelTab>(), results: {} };
+    await show("git", quiet);
+    expect(tab("outputs")?.getAttribute("aria-label")).toBe("Outputs");
+
+    await show("git", { ...quiet, working: new Set<PanelTab>(["browser"]) });
+    expect(tab("browser")?.getAttribute("aria-label")).toBe("Browser, in use");
+    expect(container.querySelector(".fx-ring")).toBeNull();
+
+    const filed = { ...quiet, results: { outputs: { at: Date.now() + 1_000 } } };
+    await show("git", filed);
+    expect(tab("outputs")?.getAttribute("aria-label")).toBe("Outputs, new");
+    expect(tab("outputs")?.querySelectorAll(".fx-ring")).toHaveLength(1);
+
+    await show("outputs", filed);
+    expect(tab("outputs")?.getAttribute("aria-label")).toBe("Outputs");
   });
 });

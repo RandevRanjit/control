@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from "react";
 import { ChevronDownIcon, ChevronRightIcon, MailIcon, XIcon } from "lucide-react";
 import { create } from "zustand";
 
+import { Neon } from "../control/bloom";
 import { useOpenLink } from "../../browser/useOpenLink";
 import { writeTextToClipboard } from "../../hooks/useCopyToClipboard";
 import { useNowMinute } from "../../hooks/useNowMinute";
@@ -110,7 +111,9 @@ export function LooseEndsHeadIcon(props: PopoverProps) {
               data-open={open ? "" : undefined}
               onClick={() => toggleLooseEnds(props.threadRef)}
             >
-              <MailIcon className="gi" />
+              <Neon>
+                <MailIcon className="gi" />
+              </Neon>
               {count > 0 ? <b>{count}</b> : null}
             </button>
           }

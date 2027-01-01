@@ -15,6 +15,7 @@ import {
   AutocompleteListHeading,
   AutocompleteListVirtualized,
 } from "~/components/ui/autocomplete";
+import { renderScrim } from "~/components/ui/dialog-behind";
 import { DIALOG_BACKDROP_CLASS, DIALOG_POPUP_CLASS } from "~/components/ui/dialog-styles";
 import { Button } from "~/components/ui/button";
 
@@ -31,6 +32,7 @@ function CommandDialogBackdrop({ className, ...props }: CommandDialogPrimitive.B
     <CommandDialogPrimitive.Backdrop
       className={cn(DIALOG_BACKDROP_CLASS, className)}
       data-slot="command-dialog-backdrop"
+      render={renderScrim}
       {...props}
     />
   );
@@ -64,7 +66,7 @@ function CommandDialogPopup({
         <CommandDialogPrimitive.Popup
           className={cn(
             DIALOG_POPUP_CLASS,
-            "pointer-events-auto max-h-105 max-w-xl text-foreground",
+            "lit pointer-events-auto max-h-105 max-w-xl text-foreground",
             className,
           )}
           data-slot="command-dialog-popup"
@@ -99,7 +101,7 @@ function CommandInput({
   ...props
 }: React.ComponentProps<typeof AutocompleteInput>) {
   return (
-    <div className="px-[var(--command-shell-inset)] py-1.5 [&_[data-slot=autocomplete-start-addon]]:ps-[calc(var(--command-shell-inset)+0.0625rem)]">
+    <div className="shadow-[inset_0_-1.5px_0_color-mix(in_srgb,var(--focus)_80%,transparent)] px-[var(--command-shell-inset)] py-1.5 [&_[data-slot=autocomplete-start-addon]]:ps-[calc(var(--command-shell-inset)+0.0625rem)]">
       <AutocompleteInput
         autoFocus
         className={cn(

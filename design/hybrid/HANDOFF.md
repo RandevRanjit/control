@@ -479,7 +479,8 @@ Bloom's clock is unchanged (`design/bloom/HANDOFF.md`, Motion):
   - a finished stack's rail breathing (3.5 s);
   - the usage line past 80 %;
   - the lock plate's logo (§16.3).
-- Nothing else loops. There is no shimmer on compaction (the lamp says it).
+- The finish (§23) adds loops of its own, on the same periods and the same epoch. Nothing else loops. There is no
+  shimmer on compaction (the lamp says it).
 - Transitions are one-shots on the same clock (owner, 30 Oct): panels slide in 219 ms on `--e-out`; menus and
   selects fade in 109 ms on `--e-out` and out on `--e-in`; sidebar rows glide 219 ms. On a thread switch the
   sidebar answers on the next frame; once the new thread is on screen its messages fade in over 109 ms, rising
@@ -1247,3 +1248,45 @@ in the 1.2 export: `v1.2/index.html` renders them after the panels, and `control
 5. **The panel's views take D's heads** (§5.2–5.6) and keep every control the app has: the common ones as icons in the
    head, the rest in its menu (owner, 27 Oct).
 
+---
+
+## 23. The finish (31 Dec 2026)
+
+Press, depth, glass, light and glow over everything above, picked effect by effect by the owner on 31 Dec. It changes
+no layout, and what a state means stays §6's. The values live in the app, in `apps/web/src/control/finish.css` (and its
+utilities in `index.css`), not in the 1.2 export.
+
+| Effect | Approved | What it does |
+|---|---|---|
+| Press | Settle | .88, .96 or .985 by size: 109 ms down, 219 ms back, no overshoot. The click never waits for it |
+| Depth | Layered | four heights in the theme's shade: resting, composer, menus and popovers, dialogs |
+| Lift | On | what stands alone rises 1 px under the pointer; a list's rows stay put |
+| Glass | Edged | 22 px of blur (Field) or 26 px (Night), a lit rim and a fine grain; none on the head or the composer |
+| Behind | Deep | a dialog sets the app back to 97 % under a 14 px blur |
+| Focus | Halo | the composer and fields wear a halo while they hold the caret |
+| State | Breathing | every lamp glows in its own colour; a card that needs you glows from its edge |
+| Light | On | a soft light follows the pointer, under the text of the thing it is over |
+| Working | Aura | the open thread's state runs round the composer's edge |
+| Finish | Bloom | one ring on the lamp and one wash across the card as a chat finishes or needs you |
+| Send | Arm | Send is dim until there is something to send; sent, its arrow leaves |
+| Stream | Comet | a dot at the end of the reply the agent is still adding to |
+| Lock | Dim | the plate fades in as the app steps back, then the app stops drawing |
+| Icons | Neon | an icon button's glyph glows while it is on or under the pointer |
+| Tabs | Slide | the panel's open tab is one pill that stretches toward the tab picked |
+| Lamps | Glow | a panel tab says what is behind it: in use now, a result not opened yet, or a failure |
+| Panel | Alive | the panel's seam carries the thread's state; the selected row is lit from its leading edge |
+
+- **Loops.** All opacity, rotate or translate, all gated on `html[data-motion="full"]`:
+
+| Loop | Period | Runs while |
+|---|---|---|
+| a working or background lamp's glow | 3.5 s | the lamp is on screen in that state |
+| a needs-you lamp's glow, its card's edge | 1.75 s | a thread needs you |
+| the light round the composer | 7 s | the open thread works |
+| the composer's glow | 3.5 s | the open thread works |
+| the comet | 1.75 s | the open thread works and a reply is the last thing in it |
+| a panel tab's lamp, the Agents pill | 3.5 s | the agent is using that tab; agents run |
+| the seam | 7 s; 1.75 s | the open thread works; it needs you |
+
+- **Reduce motion:** nothing moves and every state still shows. A press changes tone instead of size.
+- **Rejected:** any overshoot (squeeze, jelly), glass on the head or the composer, a beam between the tab and its pane.

@@ -8,7 +8,7 @@ import { ChartNoAxesColumnIcon, ChevronLeftIcon, PanelLeftIcon, SettingsIcon } f
 
 import { cn } from "../../lib/utils";
 import { primaryServerProvidersAtom } from "../../state/server";
-import { StairLogo } from "../control/bloom";
+import { Neon, StairLogo } from "../control/bloom";
 import { useSidebar } from "../ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { isSidebarUtilityPage, useNavigateToMainApp } from "./mainAppLocation";
@@ -85,7 +85,7 @@ function SidebarChromeButton(props: {
           />
         }
       >
-        {props.children}
+        <Neon>{props.children}</Neon>
       </TooltipTrigger>
       <TooltipPopup side="bottom">{props.label}</TooltipPopup>
     </Tooltip>

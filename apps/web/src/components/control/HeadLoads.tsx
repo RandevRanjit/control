@@ -28,6 +28,7 @@ import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { ScrollArea } from "../ui/scroll-area";
 import { Switch } from "../ui/switch";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { Neon } from "./bloom";
 import type { HeadAgentRow, HeadAgents } from "./headAgents.logic";
 import { filterLoadTree, type LoadKey, type LoadNode, loadTree } from "./headLoads.logic";
 
@@ -72,7 +73,9 @@ export function HeadLoads(props: {
         ? null
         : PILLS.map(([key, Icon, label, title]) => (
             <LoadPill key={key} {...props} loads={loads} kind={key} title={title}>
-              <Icon className="t3g" />
+              <Neon>
+                <Icon className="t3g" />
+              </Neon>
               <span>{label}</span>
               <b>{loads[key]}</b>
             </LoadPill>
@@ -430,7 +433,9 @@ function AgentsPill(props: {
       running={agents.running > 0}
       trigger={
         <>
-          <BotIcon className="t3g" />
+          <Neon>
+            <BotIcon className="t3g" />
+          </Neon>
           <span>Agents</span>
           <b>{agents.started}</b>
         </>

@@ -34,6 +34,7 @@ import {
   useState,
 } from "react";
 
+import { layoutRect } from "~/finish";
 import { AgentCursorMark } from "~/components/preview/AgentBrowserCursor";
 import { CommandBlock } from "~/components/CommandBlock";
 import { Button } from "~/components/ui/button";
@@ -331,7 +332,7 @@ export function ServerBrowserSurface(props: {
     let timer: ReturnType<typeof setTimeout> | null = null;
     const measure = () => {
       timer = null;
-      const rect = element.getBoundingClientRect();
+      const rect = layoutRect(element);
       if (rect.width < 1 || rect.height < 1) return;
       const size = { width: Math.round(rect.width), height: Math.round(rect.height) };
       const previous = sizeRef.current;

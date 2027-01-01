@@ -1,0 +1,221 @@
+/* The finish (owner, 31 Dec 2026): press, depth, glass, light and the glows that carry a state, over the design's
+   classes. Values are the approved mix of the finishing mock; what a state means is still the design's (HANDOFF §6).
+   Rules: only scale, translate, rotate, transform and opacity animate (the tab pill's left and right are the one
+   exception); a glow is painted once and faded; every loop runs on T's halves and joins finish.ts's phase lock; under
+   Reduce motion nothing moves and every state still shows. components/ui takes the same values through the utilities
+   in index.css (press-*, lit, lit-fill, dialog-rise). finish.ts sets [data-press], [data-lit] and [data-over]. No :has() here: Chromium restyles too much for it. */
+
+:root {
+  /* Heights, in the theme's navy shade: 1 resting, 2 composer, 3 menus and popovers, 4 dialogs. */
+  --fx-e1: 0 1px 0 rgb(38 43 91 / .06), 0 2px 6px -2px rgb(38 43 91 / .16);
+  --fx-e2: 0 0 0 1px rgb(38 43 91 / .05), 0 1px 1px rgb(38 43 91 / .08), 0 6px 12px -4px rgb(38 43 91 / .12), 0 22px 40px -18px rgb(38 43 91 / .32);
+  --fx-e3: 0 0 0 1px rgb(38 43 91 / .10), 0 2px 4px rgb(38 43 91 / .08), 0 12px 24px -8px rgb(38 43 91 / .18), 0 32px 56px -20px rgb(38 43 91 / .36);
+  --fx-e4: 0 0 0 1px rgb(38 43 91 / .12), 0 4px 8px rgb(38 43 91 / .08), 0 24px 48px -12px rgb(38 43 91 / .24), 0 64px 96px -32px rgb(38 43 91 / .42);
+  --fx-rim: inset 0 1px 0 rgb(255 255 255 / .85), inset 0 0 0 1px rgb(255 255 255 / .35);
+  --fx-sheen: linear-gradient(180deg, rgb(255 255 255 / .34), transparent 42%);
+  --fx-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 .5 0'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='.10'/%3E%3C/svg%3E");
+  --fx-light-c: rgb(255 255 255 / .55);
+  --fx-ic: rgb(255 255 255); --fx-ic-on: .8; --fx-ic-hover: .45;
+  --fx-glow: .5;
+  --fx-focus: 0 0 14px 2px color-mix(in srgb, var(--focus) calc(var(--fx-glow) * 70%), transparent);
+  --fx-scrim: color-mix(in srgb, var(--background) 55%, transparent);
+}
+[data-theme="night"] {
+  /* Blue-black shade. A shadow alone is invisible on #2F2E2E, so every float also takes a dark ring. */
+  --fx-e1: 0 1px 0 rgb(6 7 20 / .35), 0 2px 6px -2px rgb(6 7 20 / .5);
+  --fx-e2: 0 0 0 1px rgb(6 7 20 / .35), 0 1px 1px rgb(6 7 20 / .5), 0 6px 12px -4px rgb(6 7 20 / .5), 0 22px 40px -18px rgb(6 7 20 / .85);
+  --fx-e3: 0 0 0 1px rgb(6 7 20 / .6), 0 2px 4px rgb(6 7 20 / .4), 0 12px 24px -8px rgb(6 7 20 / .6), 0 32px 56px -20px rgb(6 7 20 / .9);
+  --fx-e4: 0 0 0 1px rgb(6 7 20 / .7), 0 4px 8px rgb(6 7 20 / .4), 0 24px 48px -12px rgb(6 7 20 / .7), 0 64px 96px -32px rgb(6 7 20 / .95);
+  --fx-rim: inset 0 1px 0 rgb(245 235 228 / .16), inset 0 0 0 1px rgb(245 235 228 / .06);
+  --fx-sheen: linear-gradient(180deg, rgb(245 235 228 / .07), transparent 42%);
+  --fx-light-c: rgb(245 235 228 / .13);
+  --fx-ic: rgb(245 235 228); --fx-ic-on: .3; --fx-ic-hover: .16;
+  --fx-glow: .75;
+  --fx-focus: 0 0 14px 2px color-mix(in srgb, var(--focus) calc(var(--fx-glow) * 70%), transparent);
+  --fx-scrim: color-mix(in srgb, #121111 62%, transparent);
+}
+
+/* The pointer's place in the thing it is over, written by finish.ts; --lo is a button's light, 0 to 1. */
+@property --lx { syntax: "<length>"; inherits: false; initial-value: -999px; }
+@property --ly { syntax: "<length>"; inherits: false; initial-value: -999px; }
+@property --lo { syntax: "<number>"; inherits: false; initial-value: 0; }
+
+@keyframes fx-breath { 0%, 100% { opacity: calc(var(--fx-glow) * .45); } 50% { opacity: calc(var(--fx-glow) * 1.2); } }
+@keyframes fx-lamp { 0%, 100% { opacity: .4; } 50% { opacity: 1; } }
+@keyframes fx-turn { to { rotate: 1turn; } }
+@keyframes fx-fall { to { translate: 0 480px; } }
+@keyframes fx-out { 0%, 35% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes fx-ring { from { scale: 1; opacity: .9; } to { scale: var(--fx-ring-to, 3.4); opacity: 0; } }
+@keyframes fx-wash { from { translate: -70% 0; opacity: 0; } 30% { opacity: 1; } to { translate: 70% 0; opacity: 0; } }
+@keyframes fx-rise { from { translate: 0 8px; opacity: 0; } }
+@keyframes fx-land { from { translate: 0 14px; opacity: 0; } }
+@keyframes fx-leave { from { translate: 0 0; opacity: 1; } to { translate: 0 -18px; opacity: 0; } }
+
+/* ---------- press: down in a tap, back in a quick, no overshoot; a bigger thing moves less ----------
+   `scale`, so it never fights lift (`translate`) or a transform of the element's own. */
+:is(.t3-ib, .t3-tg, .hy-ib, .d-loose, .s-le-x, .s-le-box, .s-lk-box, .t3-send, [data-card-actions] button) { --ps: .88; }
+:is(.pill, .hy-tab, .t3-ctl, .d-ld, .hy-fold, .hy-tx, .seg > button) { --ps: .96; }
+:is(.t3-card, .d-gh, .hy-gr, .s-le-it, .dp-o) { --ps: .985; }
+:is(.t3-ib, .t3-tg, .hy-ib, .d-loose, .s-le-x, .s-le-box, .s-lk-box, .t3-send, [data-card-actions] button, .hy-tab, .t3-ctl, .d-ld, .hy-fold, .hy-tx, .t3-card, .d-gh, .hy-gr, .s-le-it, .dp-o) {
+  transition: scale var(--d-quick) var(--e-settle), translate var(--d-quick) var(--e-settle), box-shadow var(--d-quick) var(--e-settle), opacity var(--d-quick) var(--e-settle); }
+.pill { transition: scale var(--d-quick) var(--e-settle), transform var(--d-quick) var(--e-settle), box-shadow var(--d-quick) var(--e-settle), background-color var(--d-quick) var(--e-sine); }
+.seg > button { transition: scale var(--d-quick) var(--e-settle), color var(--d-quick) var(--e-settle); }
+[data-press]:is(.t3-ib, .t3-tg, .hy-ib, .d-loose, .s-le-x, .s-le-box, .s-lk-box, .t3-send, [data-card-actions] button, .pill, .hy-tab, .t3-ctl, .d-ld, .hy-fold, .hy-tx, .seg > button, .t3-card, .d-gh, .hy-gr, .s-le-it, .dp-o) {
+  scale: var(--ps); translate: 0 0; transition-duration: var(--d-tap); transition-timing-function: var(--e-out); }
+.pill:active { transform: none; }
+
+/* ---------- lift: what stands alone rises 1 px under the pointer; a list's rows stay put ---------- */
+html[data-motion="full"] :is(.t3-send:enabled, .hy-tab:not([aria-disabled="true"]), .t3-tools .t3-ib:enabled, .t3-tools .d-loose, .dp-o:enabled):not([data-press]):hover { translate: 0 -1px; }
+.t3-send { position: relative; }
+html[data-motion="full"] .t3-send:enabled:not([data-press]):hover { scale: 1.05; }
+:is(.t3-send:enabled, .pill.primary:enabled)::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  box-shadow: 0 8px 14px -6px color-mix(in srgb, var(--occlusion) 70%, transparent); opacity: 0; transition: opacity var(--d-quick) var(--e-settle); }
+html[data-motion="full"] :is(.t3-send:enabled, .pill.primary:enabled):hover::after { opacity: 1; }
+
+/* ---------- light: a soft light under the pointer, under the text of the thing it is over ---------- */
+:is(.t3-card, .t3-comp, .d-ld, .pill, .t3-send, .dp-o, .hy-upd, .panel.float) { isolation: isolate; }
+:is(.t3-card, .d-ld, .dp-o, .hy-upd, .panel.float) { position: relative; }
+:is(.t3-card, .t3-comp, .d-ld, .pill, .t3-send, .dp-o, .hy-upd, .panel.float)::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none;
+  --lx: inherit; --ly: inherit; background: radial-gradient(130px circle at var(--lx) var(--ly), var(--fx-light-c), transparent); opacity: 0; transition: opacity var(--d-quick) var(--e-out); }
+[data-lit]:is(.t3-card, .t3-comp, .d-ld, .pill, .t3-send, .dp-o, .hy-upd, .panel.float)::before { opacity: 1; }
+
+/* ---------- depth ---------- */
+.t3-comp { box-shadow: var(--t3-compsh), var(--fx-e2); }
+.t3-card[data-act] { box-shadow: var(--t3-rowsh), var(--fx-e1); }
+.hy-upd { box-shadow: var(--fx-e1); }
+.t3-send:enabled { box-shadow: var(--fx-e1); }
+:is(.s-lk-sheet, .s-le-dlg).panel { --glass-lift: var(--fx-e4); border-color: transparent; }
+
+/* ---------- behind: a dialog or the lock's plate sets the app back ----------
+   [data-fx-behind] is the app's root, and each browser page, which floats outside it on the same origin. */
+[data-fx-behind] { transform-origin: var(--fx-origin, 50% 40%); }
+html[data-motion="full"] [data-fx-behind] { transition: transform var(--d-state) var(--e-settle); }
+html[data-motion="full"][data-over~="dialog"] [data-fx-behind] { transform: scale(.97); }
+html[data-motion="full"][data-over~="plate"] [data-fx-behind] { transform: scale(.975); transition-duration: var(--d-scene); }
+
+/* ---------- focus: where the caret is ---------- */
+.t3-sf { position: relative; }
+.t3-sf::after, .fx-halo { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0; transition: opacity var(--d-quick) var(--e-out);
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--focus) 80%, transparent), 0 0 22px -2px color-mix(in srgb, var(--focus) calc(var(--fx-glow) * 80%), transparent); }
+.t3-sf:focus-within::after, .t3-comp:focus-within > .fx-halo { opacity: 1; }
+:is(.t3-ib, .t3-tg, .t3-send, .hy-tab, .d-ld, .d-loose, .hy-fold):focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; box-shadow: var(--fx-focus); }
+
+/* ---------- state: a lamp glows in its own colour ---------- */
+.lamp:is(.st-working, .st-bg, .st-needs, .st-done, .st-failed, .st-choose)::before { content: ""; position: absolute; inset: -7px; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--c) 62%, transparent), transparent); opacity: var(--fx-glow); }
+.lamp:is(.st-done, .st-failed, .st-choose)::before { opacity: calc(var(--fx-glow) * .55); }
+.t3-working .sbar { box-shadow: 0 0 12px -1px color-mix(in srgb, var(--st-working) calc(var(--fx-glow) * 90%), transparent); }
+.t3-card[data-st="needs"]::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--arm) 26%, transparent), transparent 46%); box-shadow: inset 2px 0 0 var(--arm); opacity: calc(var(--fx-glow) + .15); }
+html[data-motion="full"] .lamp:is(.st-working, .st-bg):not(.still)::before { animation: fx-breath var(--T-breath) var(--e-sine) infinite; }
+html[data-motion="full"] .lamp.st-needs:not(.still)::before,
+html[data-motion="full"] .t3-card[data-st="needs"]::after { animation: fx-breath var(--T-beat) var(--e-sine) infinite; }
+
+/* ---------- working: the open thread's state on the composer's edge and the panel's seam ----------
+   ChatView's root carries [data-thread-run]. The ring is cut by a mask; one painted light turns inside it. */
+.fx-aura { position: absolute; inset: -1.5px; padding: 1.5px; border-radius: calc(var(--r-l) + 1.5px); overflow: hidden; pointer-events: none; opacity: 0;
+  background: color-mix(in srgb, var(--st-working) 30%, transparent); transition: opacity var(--d-state) var(--e-sine);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
+.fx-aura > i { position: absolute; left: 50%; top: 50%; width: 220px; height: 220px; margin: -110px 0 0 -110px; scale: 4.2;
+  background: conic-gradient(from 0deg, transparent 0 8%, var(--bar-blue-l) 20%, var(--bar-blue-b) 27%, transparent 42% 58%, var(--bar-blue-d) 70%, var(--bar-blue-l) 78%, transparent 92%); }
+.fx-glow { position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none; opacity: 0; transition: opacity var(--d-state) var(--e-sine);
+  box-shadow: 0 0 34px -6px color-mix(in srgb, var(--fx-st, var(--st-working)) 70%, transparent); }
+.fx-seam { position: absolute; z-index: 3; left: -1px; top: 0; bottom: 0; width: 2px; pointer-events: none; opacity: 0; transition: opacity var(--d-state) var(--e-sine);
+  box-shadow: 0 0 14px 1px color-mix(in srgb, var(--fx-st, var(--st-working)) calc(var(--fx-glow) * 70%), transparent); }
+.fx-seam > i { position: absolute; inset: 0; overflow: hidden; }
+.fx-seam > i > b { position: absolute; left: 0; right: 0; top: -480px; bottom: 0; background: linear-gradient(to bottom, var(--sb-working)) 0 0 / 100% 480px repeat-y; }
+[data-thread-run="working"] :is(.fx-aura, .fx-seam) { opacity: 1; }
+[data-thread-run="working"] .fx-glow { opacity: calc(var(--fx-glow) * .7); }
+html[data-motion="full"] [data-thread-run="working"] .fx-aura > i { will-change: transform; animation: fx-turn var(--T) linear infinite; }
+html[data-motion="full"] [data-thread-run="working"] .fx-glow { animation: fx-breath var(--T-breath) var(--e-sine) infinite; }
+html[data-motion="full"] [data-thread-run="working"] .fx-seam > i > b { animation: fx-fall var(--T) linear infinite; }
+[data-thread-run="needs"] { --fx-st: var(--arm); }
+[data-thread-run="needs"] :is(.fx-aura, .fx-glow, .fx-seam) { opacity: 1; }
+[data-thread-run="needs"] :is(.fx-aura, .fx-seam) { background: var(--arm); }
+html[data-motion="full"] [data-thread-run="needs"] .fx-seam { animation: fx-lamp var(--T-beat) var(--e-sine) infinite; }
+[data-thread-run="done"] { --fx-st: var(--st-done); }
+[data-thread-run="done"] :is(.fx-aura, .fx-seam) { background: var(--st-done); }
+html[data-motion="full"] [data-thread-run="done"] :is(.fx-aura, .fx-glow, .fx-seam) { animation: fx-out var(--d-scene) var(--e-sine) both; }
+[data-thread-run]:is([data-thread-run="needs"], [data-thread-run="done"]) :is(.fx-aura, .fx-seam) > i { display: none; }
+
+/* ---------- finish: one ring on a lamp and one wash across its card; finish.ts adds and removes them ---------- */
+.fx-ring { position: absolute; inset: 0; border-radius: 50%; pointer-events: none; animation: fx-ring var(--d-scene) var(--e-out) both;
+  box-shadow: 0 0 0 1.5px var(--fx-c), 0 0 10px 1px color-mix(in srgb, var(--fx-c) 60%, transparent); }
+.hy-tab > .fx-ring { --fx-ring-to: 1.7; inset: 1px 3px; }
+.fx-wash { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; pointer-events: none; }
+.fx-wash > b { position: absolute; inset: 0 -40%; animation: fx-wash var(--d-scene) var(--e-sine) both;
+  background: linear-gradient(100deg, transparent 20%, color-mix(in srgb, var(--fx-c) 30%, transparent) 50%, transparent 80%); }
+html[data-motion="full"] [data-thread-run="done"] .d-tot[data-latest] { animation: fx-rise var(--d-state) var(--e-out) both; }
+html[data-motion="full"] .dp-o[data-new] { animation: fx-rise var(--d-state) var(--e-out) both; }
+
+/* ---------- send: a draft arms it; sent, its arrow leaves as the next glyph arrives ---------- */
+.t3-send:disabled { opacity: .5; scale: .86; }
+.t3-send > .fx-sent { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; animation: fx-leave calc(var(--d-state) * .4) var(--e-out) both; }
+html[data-motion="full"] .t3-send[data-sent] > :not(.fx-sent) { animation: fx-land calc(var(--d-state) * .6) var(--e-out) calc(var(--d-state) * .4) both; }
+html[data-motion="full"] .d-q[data-new] { animation: fx-land var(--d-quick) var(--e-out) both; }
+
+/* ---------- stream: a dot rides the end of the reply the agent is still adding to; MessagesTimeline marks its line ---------- */
+.d-say [data-continues]::after { content: ""; display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; vertical-align: 1px; opacity: var(--fx-glow);
+  background: var(--st-working); box-shadow: 0 0 9px 1px color-mix(in srgb, var(--st-working) calc(var(--fx-glow) * 90%), transparent); }
+html[data-motion="full"] .d-say [data-continues]::after { animation: fx-breath var(--T-beat) var(--e-sine) infinite; }
+html[data-motion="full"] .d-grp[data-live] .d-row[data-run] { animation: fx-rise var(--d-tap) var(--e-out) both; }
+
+/* ---------- lock: the plate comes in over the app, and its parts in turn ---------- */
+.s-lk-root .t3w.s-lk-plate { background-image: radial-gradient(120% 90% at 50% 38%, transparent 40%, color-mix(in srgb, var(--ink-1) 7%, transparent)); }
+.s-lk-logobox { position: relative; }
+/* The halo is a second copy of the logo, every cell lit, drawn and blurred once: the sweep above never re-blurs it. */
+.s-lk-root .s-lk-logo.fx-logo-halo { position: absolute; inset: 0; margin: 0; filter: blur(18px); opacity: calc(var(--fx-glow) * .5); }
+html[data-motion="full"] .s-lk-root[data-arriving] { transition: opacity var(--d-state) var(--e-sine); @starting-style { opacity: 0; } }
+html[data-motion="full"] .s-lk-root[data-arriving] .s-lk-pbody > * { animation: fx-rise var(--d-state) var(--e-out) calc(var(--d-quick) + var(--d-tap) * 2) both; }
+html[data-motion="full"] .s-lk-root[data-arriving] .s-lk-pbody > :nth-child(1) { animation-delay: var(--d-quick); }
+html[data-motion="full"] .s-lk-root[data-arriving] .s-lk-pbody > :nth-child(2) { animation-delay: calc(var(--d-quick) + var(--d-tap)); }
+
+/* ---------- icons: a copy of the glyph glows behind it (Neon, bloom.tsx) ----------
+   The haloes are a filter on the copy's svg and the fade is opacity on its parent, so a fade never re-runs the filter. */
+:is(.hy-tab, .t3-ib, .t3-tg, .d-loose, .hy-ib, .d-ld) { position: relative; isolation: isolate; }
+.fx-ig { display: grid; place-items: center; position: absolute; inset: 0; z-index: -1; pointer-events: none; color: var(--fx-ic); opacity: 0; transition: opacity var(--d-quick) var(--e-out); }
+:is(.hy-tab, .t3-ib, .t3-tg, .d-loose, .hy-ib, .t3-d .d-ld) > .fx-ig > svg { color: inherit; filter: drop-shadow(0 0 2.5px currentColor) drop-shadow(0 0 7px currentColor); }
+:is(.d-ld, .d-loose.s-le-has) > .fx-ig { inset: 0 auto 0 8px; }
+:is(.hy-tab, .t3-ib, .t3-tg, .d-loose, .hy-ib, .d-ld):hover > .fx-ig { opacity: calc(var(--fx-ic-hover) * 2); }
+:is(.hy-tab, .t3-ib, .t3-tg, .d-loose, .hy-ib, .d-ld):is([aria-selected="true"], [data-on], [data-open], [data-popup-open]) > .fx-ig { opacity: calc(var(--fx-ic-on) * 2.4); }
+:is(.hy-tab, .t3-ib, .t3-tg, .d-loose, .hy-ib):is(:hover, [aria-selected="true"], [data-on], [data-open], [data-popup-open]) { color: var(--text-strong); }
+.t3-d .d-ld:is(:hover, [data-popup-open]) > .t3g { color: var(--text-strong); }
+
+/* ---------- lamps: what is behind a panel tab ----------
+   working: the agent is in it now, or a command runs there. new: a result not opened yet. failed: a shell ended badly. */
+[data-lamp="working"], .d-ld[data-running] { --lc: var(--st-working); }
+[data-lamp="new"] { --lc: var(--st-done); }
+[data-lamp="failed"] { --lc: var(--st-failed); }
+.hy-tab[data-lamp] { color: color-mix(in srgb, var(--lc) 78%, var(--text-strong)); }
+:is(.hy-tab[data-lamp], .d-ld[data-running]) > .fx-ig { color: var(--lc); opacity: calc(var(--fx-glow) + .25); }
+html[data-motion="full"] :is(.hy-tab[data-lamp="working"], .d-ld[data-running]) > .fx-ig { animation: fx-lamp var(--T-breath) var(--e-sine) infinite; }
+
+/* ---------- tabs: the open tab's pill and underline are one piece that travels ----------
+   RightPanelTabs writes --l and --r and the direction. The leading edge takes a tap and the other a quick, so the
+   pill stretches toward the tab and gathers under it. */
+.hy-tabs { position: relative; isolation: isolate; }
+.hy-tabs > .fx-tabpill ~ .hy-tab[aria-selected="true"] { background: none; box-shadow: none; }
+.fx-tabpill { position: absolute; z-index: -1; top: 50%; height: 26px; margin-top: -13px; left: var(--l, 0px); right: var(--r, 100%); border-radius: var(--r-pill); pointer-events: none;
+  background: var(--raised); box-shadow: inset 0 -2px 0 var(--fx-tabc, var(--text-strong)); }
+html[data-motion="full"] .fx-tabpill { transition: left var(--d-quick) var(--e-settle), right var(--d-quick) var(--e-settle), box-shadow var(--d-quick) var(--e-out); }
+html[data-motion="full"] .hy-tabs[data-dir="r"] > .fx-tabpill { transition-duration: var(--d-quick), var(--d-tap), var(--d-quick); }
+html[data-motion="full"] .hy-tabs[data-dir="l"] > .fx-tabpill { transition-duration: var(--d-tap), var(--d-quick), var(--d-quick); }
+html[data-motion="full"] .hy-tabs:not([data-dir]) > .fx-tabpill { transition: none; }
+.fx-tabpill::after { content: ""; position: absolute; left: 3px; right: 3px; bottom: -7px; height: 12px; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--fx-tabc, var(--fx-ic)) 70%, transparent), transparent); opacity: calc(var(--fx-glow) * .8); }
+.hy-tabs[data-lamp] > .fx-tabpill { --fx-tabc: var(--lc); }
+
+/* ---------- panel: the selected row is lit from its leading edge ---------- */
+.dp-o[data-on] { background-image: linear-gradient(90deg, color-mix(in srgb, var(--text-strong) 10%, transparent), transparent 64%);
+  box-shadow: inset 2px 0 0 color-mix(in srgb, var(--text-strong) 72%, transparent), inset 0 1px 0 var(--lip); }
+
+/* ---------- Reduce motion: nothing moves, every state still shows; a press is a change of tone ---------- */
+html[data-motion="reduce"] [data-press] { filter: brightness(.86); }
+html[data-motion="reduce"][data-theme="night"] [data-press] { filter: brightness(1.25); }
+html[data-motion="reduce"] :is(.t3-ib, .t3-tg, .hy-ib, .d-loose, .s-le-x, .s-le-box, .s-lk-box, .t3-send, [data-card-actions] button, .pill, .hy-tab, .t3-ctl, .d-ld, .hy-fold, .hy-tx, .seg > button, .t3-card, .d-gh, .hy-gr, .s-le-it, .dp-o) {
+  transition: none; scale: 1; translate: 0 0; }
+html[data-motion="reduce"] :is(.fx-halo, .fx-aura, .fx-glow, .fx-seam, .fx-ig, .lamp > i) { transition: none; }
+html[data-motion="reduce"] .t3-sf::after { transition: none; }
+html[data-motion="reduce"] :is(.t3-card, .t3-comp, .d-ld, .pill, .t3-send, .dp-o, .hy-upd, .panel.float)::before { display: none; }
+html[data-motion="reduce"] [data-thread-run="done"] :is(.fx-aura, .fx-glow, .fx-seam) { opacity: 0; }
+html[data-motion="reduce"] :is(.fx-ring, .fx-wash, .fx-sent) { display: none; }

@@ -20,7 +20,9 @@ import {
   resolveShortcutCommand,
   shortcutLabelForCommand,
 } from "../keybindings";
+import { standBehind } from "../finish";
 import { isEditableFocused } from "../lib/editableFocus";
+import { motionReduced } from "../lib/motion";
 import { isPreviewFocused } from "../lib/previewFocus";
 import { isTerminalFocused } from "../lib/terminalFocus";
 import { isModelPickerOpen } from "../modelPickerVisibility";
@@ -70,6 +72,9 @@ import {
 } from "./ui/sidebar";
 import { SIDEBAR_AUTO_HIDE_DELAYS_MS } from "./ui/sidebarAutoHide";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
+
+/** Bloom's scene (--d-scene): how long the app stands behind an arriving plate. */
+const PLATE_ARRIVES_MS = 875;
 
 const MACOS_TRAFFIC_LIGHTS_LEFT_INSET = "var(--desktop-window-controls-inset, 90px)";
 
@@ -341,13 +346,22 @@ export function AppSidebarLayout({ children }: { children: ReactNode }) {
   const needsYou = lockChats.some((chat) => chat.needs);
   useTrackLockOffer(needsYou);
   useLockBreakThrough(lockUntil !== null && needsYou, lockChats);
-  if (lockUntil !== null && !needsYou) return <LockPlate until={lockUntil} chats={lockChats} />;
+  const plateUntil = needsYou ? null : lockUntil;
+  const appGone = useAppGoneBehindPlate(plateUntil !== null);
+  const plate =
+    plateUntil === null ? null : (
+      <LockPlate key="plate" until={plateUntil} chats={lockChats} arriving={!appGone} />
+    );
+  if (appGone) return <>{plate}</>;
 
-  return (
-    <PanelAnimationSuppressionProvider value={panelAnimationsSuppressed}>
+  const app = (
+    <PanelAnimationSuppressionProvider key="app" value={panelAnimationsSuppressed}>
       <SidebarProvider
         // Design v1's window root: its --t3-* roles hang off these classes.
         className="t3w t3-bloom t3-d h-dvh! min-h-0!"
+        data-fx-behind=""
+        // Behind the plate nothing takes a key or a click while the plate comes in.
+        inert={plateUntil !== null}
         // 1.1's Simple tool trace (§15.1); control-v1.css keys its rules on it.
         data-tv="simple"
         // index.css hides what a break-through leaves out (HANDOFF §16.4).
@@ -399,4 +413,31 @@ export function AppSidebarLayout({ children }: { children: ReactNode }) {
       </SidebarProvider>
     </PanelAnimationSuppressionProvider>
   );
+  return (
+    <>
+      {plate}
+      {app}
+    </>
+  );
+}
+
+/**
+ * Whether the app has stopped drawing behind the lock's plate. A lock that starts while the window
+ * is open leaves it there for one scene, standing back as the plate comes in; under Reduce motion,
+ * or when the window opens locked, it is gone at once.
+ */
+function useAppGoneBehindPlate(plated: boolean): boolean {
+  const [gone, setGone] = useState(plated);
+  if (!plated && gone) setGone(false);
+  if (plated && !gone && motionReduced()) setGone(true);
+  useEffect(() => {
+    if (!plated || gone) return;
+    const forward = standBehind("plate");
+    const timer = setTimeout(() => setGone(true), PLATE_ARRIVES_MS);
+    return () => {
+      clearTimeout(timer);
+      forward();
+    };
+  }, [gone, plated]);
+  return plated && gone;
 }

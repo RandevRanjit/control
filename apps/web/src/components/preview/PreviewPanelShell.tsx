@@ -100,6 +100,14 @@ function PreviewPanelShellFrame(
       data-preview-panel-maximized={maximized ? "true" : "false"}
     >
       {isInline && !maximized ? <RightPanelResizeHandle handlers={handlers} /> : null}
+      {/* The seam carries the open thread's state (finish.css). */}
+      {isInline && !maximized ? (
+        <span className="fx-seam" aria-hidden="true">
+          <i>
+            <b />
+          </i>
+        </span>
+      ) : null}
       <div className={cn("h-full min-h-0 w-full", collapsible && "overflow-clip")}>
         <div
           className="flex h-full min-h-0 min-w-0 flex-col"

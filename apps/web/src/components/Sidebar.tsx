@@ -184,7 +184,7 @@ import type { SidebarThreadSummary } from "../types";
 import { isScratchProject } from "@control/client-runtime/state/projects";
 import type { EnvironmentProject } from "@control/client-runtime/state/shell";
 import { cn, newGroupId } from "~/lib/utils";
-import { Glyph, Lamp } from "./control/bloom";
+import { CardLamp, Glyph } from "./control/bloom";
 import { openLooseEnds } from "./looseEnds/LooseEnds";
 import { cardNotes, projectMonogram, projectTint, resolveCardState } from "./control/cardState";
 import { EnvironmentMachineIcon } from "./EnvironmentMachineIcon";
@@ -2098,7 +2098,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: {
             </div>
           ) : null}
           <div className="t3-l1 s-le-root relative z-10">
-            <Lamp st={cardState.lamp} />
+            <CardLamp card={cardState} />
             {title}
             {isRegeneratingTitle ? (
               <span role="status" className="sr-only">

@@ -1523,6 +1523,31 @@ export function deriveMessagesTimelineRows(input: {
   );
 }
 
+/**
+ * The reply the agent is still adding to: the last thing in the thread while its turn runs. Replies
+ * arrive a paragraph at a time, so this, not a streaming flag, is what the finish's dot rides on.
+ */
+export function deriveContinuingMessageId(
+  rows: ReadonlyArray<MessagesTimelineRow>,
+): MessageId | null {
+  if (rows.at(-1)?.kind !== "working") return null;
+  const last = rows.findLast((row) => row.kind !== "working" && row.kind !== "thinking");
+  return last?.kind === "message" && last.message.role === "assistant" ? last.message.id : null;
+}
+
+/** The paragraph, heading or list item that ends rendered Markdown; none when a code block or table does. */
+export function lastTextLine(markdown: Element | null | undefined): Element | null {
+  let line = markdown?.lastElementChild ?? null;
+  while (line !== null && /^(UL|OL|LI|BLOCKQUOTE)$/.test(line.tagName)) {
+    const last: Element | null = line.lastElementChild;
+    // An item of a tight list holds its text itself, perhaps with inline elements in it.
+    const isBlock = last !== null && /^(P|UL|OL|LI|PRE|DIV|TABLE|BLOCKQUOTE)$/.test(last.tagName);
+    if (line.tagName === "LI" && !isBlock) return line;
+    line = last;
+  }
+  return line !== null && /^(P|H[1-6])$/.test(line.tagName) ? line : null;
+}
+
 /** Adjacent work stays one visual list even when virtualization splits its groups. */
 function timelineRowIsWorkLog(row: MessagesTimelineRow | undefined): boolean {
   return (

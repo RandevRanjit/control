@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { isElectron } from "../../env";
 import { cn } from "../../lib/utils";
@@ -67,9 +67,9 @@ const CELLS = Array.from({ length: (WIDTH / CELL) * (HEIGHT / CELL) }, (_, index
  * The plate's logo with its dithered sweep (HANDOFF §16.3): a band of shadow crosses it once
  * every 7 s; a cell is lit while the light, a raised cosine, is over its threshold, and holds at
  * .22 otherwise. Drawn on a canvas on the document clock, and only when a cell changes; under
- * Reduce motion every cell is lit and nothing runs.
+ * Reduce motion every cell is lit and nothing runs. `halo` is the still, lit copy that glows behind.
  */
-function LockLogo() {
+function LockLogo({ halo = false }: { readonly halo?: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const canvas = ref.current;
@@ -103,7 +103,7 @@ function LockLogo() {
     let frame = 0;
     const run = () => {
       cancelAnimationFrame(frame);
-      if (root.dataset.motion !== "full") return paint(null);
+      if (halo || root.dataset.motion !== "full") return paint(null);
       const tick = () => {
         paint(performance.now());
         frame = requestAnimationFrame(tick);
@@ -118,16 +118,22 @@ function LockLogo() {
       observer.disconnect();
       cancelAnimationFrame(frame);
     };
-  }, []);
-  return <canvas ref={ref} className="s-lk-logo" aria-hidden="true" />;
+  }, [halo]);
+  return (
+    <canvas ref={ref} className={cn("s-lk-logo", halo && "fx-logo-halo")} aria-hidden="true" />
+  );
 }
 
 /** The window during a full lock while nothing needs you (HANDOFF §16.3). */
 export function LockPlate(props: {
   readonly until: string;
   readonly chats: ReadonlyArray<LockChat>;
+  /** The app is still behind it: the plate covers the window and its parts come in, in turn. */
+  readonly arriving: boolean;
 }) {
   const { working, done } = lockCounts(props.chats);
+  // Kept after the app has gone, so nothing plays twice.
+  const [arrived] = useState(props.arriving);
   // index.css hides the toasts while the plate shows.
   useEffect(() => {
     document.documentElement.dataset.lockPlate = "";
@@ -136,7 +142,10 @@ export function LockPlate(props: {
     };
   }, []);
   return (
-    <div className="s-lk-root">
+    <div
+      className={cn("s-lk-root", props.arriving && "fixed inset-0 z-[200]")}
+      data-arriving={arrived ? "" : undefined}
+    >
       <main
         className="t3w t3-bloom t3-d s-lk-plate h-dvh w-full"
         aria-label={`Locked until ${clockLabel(Date.parse(props.until))}`}
@@ -150,7 +159,10 @@ export function LockPlate(props: {
           </span>
         </div>
         <div className="s-lk-pbody">
-          <LockLogo />
+          <div className="s-lk-logobox">
+            <LockLogo halo />
+            <LockLogo />
+          </div>
           <p className="s-lk-locked">Locked</p>
           <p className="s-lk-until2">
             until <span className="t-num">{clockLabel(Date.parse(props.until))}</span>

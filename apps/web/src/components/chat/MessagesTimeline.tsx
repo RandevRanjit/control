@@ -1,6 +1,7 @@
 import { ThreadFindTimelineContext } from "./ThreadFindProvider";
 import { shouldPreserveAssistantLineBreaks } from "@control/shared/markdownPipeline";
 import { MarkdownFindContext, useFindRevealRef } from "./markdownFindContext";
+import { bloom, layoutRect } from "~/finish";
 import { ComputerUseAppIcon } from "~/components/Icons";
 import { AudioPreviewUnmountContext } from "../files/AudioPreview";
 import { InlineAudioPreview } from "../files/InlineAudioPreview";
@@ -203,6 +204,8 @@ import {
 import { useAssistantCitationTarget, type CitationHistoryPage } from "./useAssistantCitationTarget";
 import {
   computeStableMessagesTimelineRows,
+  deriveContinuingMessageId,
+  lastTextLine,
   deriveMessagesTimelineRowsWithState,
   entryIsStackCall,
   type MessagesTimelineRowsProjection,
@@ -381,6 +384,7 @@ interface TimelineRowActivityState {
   awaitingUser: boolean;
   isPreparingWorktree: boolean;
   latestRunId: RunId | null;
+  continuingMessageId: MessageId | null;
   /**
    * A worktree setup whose script is still running after the agent took
    * over. The working header shows it as a chip with a popover; the stage
@@ -1208,12 +1212,10 @@ const ConversationTimeline = memo(function ConversationTimeline({
     }
 
     const measure = () => {
-      const viewportWidth = timelineViewportElement.getBoundingClientRect().width;
+      const viewportWidth = layoutRect(timelineViewportElement).width;
       // Without a mounted row, treat the column as full width so the strip stays inert.
-      const contentWidth =
-        timelineViewportElement
-          .querySelector<HTMLElement>("[data-timeline-root]")
-          ?.getBoundingClientRect().width ?? viewportWidth;
+      const content = timelineViewportElement.querySelector("[data-timeline-root]");
+      const contentWidth = content === null ? viewportWidth : layoutRect(content).width;
       const nextHasPersistentGutter = resolveTimelineMinimapHasPersistentGutter(
         viewportWidth,
         contentWidth,
@@ -1363,6 +1365,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     latestRun?.startedAt != null
       ? worktreeSetup
       : null;
+  const continuingMessageId = awaitingUser ? null : deriveContinuingMessageId(rows);
   const activityState = useMemo<TimelineRowActivityState>(
     () => ({
       isWorking,
@@ -1373,10 +1376,12 @@ const ConversationTimeline = memo(function ConversationTimeline({
       awaitingUser,
       isPreparingWorktree,
       latestRunId: latestRun?.runId ?? null,
+      continuingMessageId,
     }),
     [
       awaitingUser,
       compactionAwaitingRow,
+      continuingMessageId,
       backgroundWorktreeSetup,
       activeTurnInProgress,
       isPreparingWorktree,
@@ -1942,7 +1947,7 @@ function TimelineMinimap({
                   transform: `translateY(${activeTooltipTranslate})`,
                 }}
               >
-                <span className="dropdown-glass block rounded-xl p-3 text-left text-popover-foreground shadow-xl shadow-black/25">
+                <span className="dropdown-glass block rounded-xl p-3 text-left text-popover-foreground">
                   <span className="block max-w-full overflow-hidden text-ellipsis whitespace-nowrap text-sm font-medium leading-5">
                     {activeItem.userText ?? "User message"}
                   </span>
@@ -2228,6 +2233,8 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
   const ctx = use(TimelineRowCtx);
   const { onImageExpand, onFileOpen } = ctx;
   const senderThreadId = row.message.senderThreadId;
+  // A prompt that mounts as it is sent lands (finish.css); one scrolled or loaded in does not.
+  const [justSent] = useState(() => Date.now() - Date.parse(row.message.createdAt) < 1000);
   const resources = useMemo(
     () => selectMessageImageResources(row.message.attachments),
     [row.message.attachments],
@@ -2445,7 +2452,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
       {row.message.inputIntent && row.message.inputIntent !== "turn_start" ? (
         <UserMessageIntentMarker intent={row.message.inputIntent} />
       ) : null}
-      <div className="d-q">
+      <div className="d-q" data-new={justSent ? "" : undefined}>
         <svg className="d-pin" width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
           <path d="M1.5 9H16M11.5 4.5L16 9L11.5 13.5" />
         </svg>
@@ -2792,6 +2799,13 @@ function ToolStackTimelineRow({
     (collapsed: boolean) => onToggleWorkEntry(row.id, collapsed),
     [onToggleWorkEntry, row.id],
   );
+  const lampRef = useRef<HTMLSpanElement>(null);
+  const wasLive = useRef(live);
+  useEffect(() => {
+    if (wasLive.current && !live) bloom({ ring: lampRef.current, kind: "done" });
+    wasLive.current = live;
+  }, [live]);
+
   // The rows sit at the newest call and follow new ones, until the user scrolls up to older ones.
   const rowsRef = useRef<HTMLDivElement>(null);
   const followRef = useRef(true);
@@ -2824,6 +2838,7 @@ function ToolStackTimelineRow({
           aria-hidden="true"
         />
         <span
+          ref={lampRef}
           className={cn("lamp", live ? "st-bg" : "st-done still")}
           data-st={live ? "bg" : "done"}
           style={{ "--d": "10px" } as CSSProperties}
@@ -2920,6 +2935,7 @@ function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "mess
             />
           </AssistantCitationSource>
         </div>
+        <ContinuingMark messageId={row.message.id} text={messageText} />
         <AssistantChangedFilesSection
           turnSummary={row.assistantTurnDiffSummary}
           routeThreadKey={ctx.routeThreadKey}
@@ -2940,6 +2956,26 @@ function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "mess
       ) : null}
     </>
   );
+}
+
+/** Marks the last line of the reply the agent is still adding to; finish.css draws a dot at its end. */
+function ContinuingMark({
+  messageId,
+  text,
+}: {
+  readonly messageId: MessageId;
+  readonly text: string;
+}) {
+  const { continuingMessageId } = use(TimelineRowActivityCtx);
+  const continues = continuingMessageId === messageId;
+  const ref = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (!continues) return;
+    const line = lastTextLine(ref.current?.parentElement?.querySelector(".chat-markdown"));
+    line?.setAttribute("data-continues", "");
+    return () => line?.removeAttribute("data-continues");
+  }, [continues, text]);
+  return <i ref={ref} hidden />;
 }
 
 function AssistantForkButton({
@@ -3016,9 +3052,11 @@ function TurnTotalsLine({
   children: ReactNode;
 }) {
   const ctx = use(TimelineRowCtx);
+  const { latestRunId } = use(TimelineRowActivityCtx);
   const totals = runId ? ctx.turnTotals.get(runId) : undefined;
   return (
-    <div className="d-tot relative">
+    // The latest turn's line rises in as its turn ends (finish.css).
+    <div className="d-tot relative" data-latest={runId === latestRunId ? "" : undefined}>
       {totals ? formatTurnTotals(totals) : null}
       {children}
     </div>

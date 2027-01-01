@@ -9,6 +9,7 @@
 @import "./control/localModels.css" layer(control);
 @import "./control/menubar.css" layer(control);
 @import "./control/screens.css" layer(control);
+@import "./control/finish.css" layer(control);
 
 /* Design v1 draws a fixed 1512 x 945 window with its own corners and shadow;
    the app fills the real window, and fixed controls must not be clipped. */
@@ -540,9 +541,9 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(control-
      docked sheets, then the floating preview player (47–49, see
      previewMiniPlayerLayout.ts), then dialogs and popovers (50 and up). */
   --z-sheet: 46;
-  --glass-blur: 12px;
+  --glass-blur: 22px;
   --glass-opacity: 80%;
-  --glass-saturation: 1.14;
+  --glass-saturation: 1.6;
   --desktop-window-right-resize-inset: 0px;
   --workspace-topbar-height: 52px;
   --workspace-controls-top: 0px;
@@ -570,8 +571,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(control-
     --appearance-contrast-target: white;
     --app-scrollbar-thumb: rgb(255 255 255 / 8%);
     --app-scrollbar-thumb-hover: rgb(255 255 255 / 12%);
-    --glass-blur: 16px;
-    --glass-saturation: 1.08;
+    --glass-blur: 26px;
+    --glass-saturation: 1.45;
   }
 }
 
@@ -816,18 +817,13 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(control-
 }
 
 @utility dialog-glass {
-  background: color-mix(in srgb, var(--background) var(--glass-opacity), transparent);
+  background:
+    var(--fx-grain), var(--fx-sheen),
+    color-mix(in srgb, var(--background) var(--glass-opacity), transparent);
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
   backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  border-color: color-mix(in srgb, var(--contrast-foreground) 10%, transparent);
-  box-shadow: 0 24px 64px -24px rgb(0 0 0 / 65%);
-
-  @variant dark {
-    border-color: color-mix(in srgb, var(--color-white) 8%, transparent);
-    box-shadow:
-      inset 0 1px rgb(255 255 255 / 4%),
-      0 24px 72px -20px rgb(0 0 0 / 90%);
-  }
+  border-color: transparent;
+  box-shadow: var(--fx-rim), var(--fx-e4);
 
   @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
     background: var(--popover) !important;
@@ -835,24 +831,118 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(control-
 }
 
 @utility dialog-backdrop {
-  background: color-mix(in srgb, var(--background) 60%, transparent);
-  -webkit-backdrop-filter: blur(4px);
-  backdrop-filter: blur(4px);
+  background: var(--fx-scrim);
+  -webkit-backdrop-filter: blur(14px) saturate(0.75);
+  backdrop-filter: blur(14px) saturate(0.75);
+}
 
-  @variant dark {
-    background: color-mix(in srgb, var(--background) 64%, transparent);
+/* A dialog's way in and out: up a little and to full size, then away in a tap. */
+@utility dialog-rise {
+  &:where(html[data-motion="full"] *) {
+    transition:
+      scale var(--d-quick) var(--e-settle),
+      translate var(--d-quick) var(--e-settle),
+      opacity var(--d-tap) var(--e-out);
+  }
+  &:where(html[data-motion="full"] *)[data-ending-style] {
+    transition-duration: var(--d-tap);
+    transition-timing-function: var(--e-in);
   }
 }
 
-@utility dropdown-glass {
-  background: color-mix(
-    in srgb,
-    var(--popover) 18%,
-    color-mix(in srgb, var(--popover) var(--glass-opacity), transparent)
+/* The finish on components/ui, from control/finish.css: a press by the control's size, the pointer's
+   light under a surface's content (`lit`) or in a button's own fill (`lit-fill`). finish.ts sets
+   [data-press] and [data-lit]. */
+@theme {
+  --press-icon: 0.88;
+  --press-control: 0.96;
+  --press-row: 0.985;
+}
+@utility press-* {
+  --ps: --value(--press-*);
+  &:where(html[data-motion="full"] *) {
+    transition:
+      scale var(--d-quick) var(--e-settle),
+      transform var(--d-quick) var(--e-settle),
+      box-shadow var(--d-quick) var(--e-settle),
+      --lo var(--d-quick) var(--e-out);
+  }
+  &:where(html[data-motion="full"] *)[data-press] {
+    scale: var(--ps);
+    transition-duration: var(--d-tap);
+    transition-timing-function: var(--e-out);
+  }
+}
+/* A control that stands alone rises 1 px under the pointer, by transform: some are centred with
+   translate. A filled one casts the shadow it rose from. */
+@utility lift {
+  &:where(html[data-motion="full"] *):hover:not([data-press], :disabled, [aria-disabled="true"]) {
+    transform: translateY(-1px);
+  }
+}
+@utility lift-cast {
+  @media (pointer: fine) {
+    &:where(html[data-motion="full"] *)::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      pointer-events: none;
+      box-shadow: 0 8px 14px -6px color-mix(in srgb, var(--occlusion) 70%, transparent);
+      opacity: 0;
+      transition: opacity var(--d-quick) var(--e-settle);
+    }
+    &:where(html[data-motion="full"] *):hover:not(:disabled)::after {
+      opacity: 1;
+    }
+  }
+}
+@utility lit {
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    pointer-events: none;
+    --lx: inherit;
+    --ly: inherit;
+    background: radial-gradient(
+      130px circle at var(--lx) var(--ly),
+      var(--fx-light-c),
+      transparent
+    );
+    opacity: 0;
+    transition: opacity var(--d-quick) var(--e-out);
+  }
+  &[data-lit]::before {
+    opacity: 1;
+  }
+}
+@utility lit-fill {
+  background-image: radial-gradient(
+    130px circle at var(--lx) var(--ly),
+    color-mix(in srgb, var(--fx-light-c) calc(var(--lo) * 100%), transparent),
+    transparent
   );
+  &[data-lit] {
+    --lo: 1;
+  }
+}
+
+/* --glass-lift is how high the surface floats: menus and popovers by default. */
+@utility dropdown-glass {
+  background:
+    var(--fx-grain), var(--fx-sheen),
+    color-mix(
+      in srgb,
+      var(--popover) 18%,
+      color-mix(in srgb, var(--popover) var(--glass-opacity), transparent)
+    );
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
   backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  border: 1px solid color-mix(in srgb, var(--contrast-foreground) 10%, transparent);
+  border: 1px solid transparent;
+  box-shadow: var(--fx-rim), var(--glass-lift, var(--fx-e3));
 
   @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
     background: var(--popover) !important;

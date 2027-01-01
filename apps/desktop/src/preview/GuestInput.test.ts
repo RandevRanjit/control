@@ -21,6 +21,7 @@ const makeGuest = ({
     sendInputEvent: vi.fn(),
     reload: vi.fn(),
     reloadIgnoringCache: vi.fn(),
+    stop: vi.fn(),
   };
   return {
     webContents,
@@ -42,6 +43,13 @@ describe("preview guest input", () => {
     expect(guest.webContents.reload).toHaveBeenCalledOnce();
     await guest.send("Page.reload", { ignoreCache: true });
     expect(guest.webContents.reloadIgnoringCache).toHaveBeenCalledOnce();
+    expect(guest.sendCommand).not.toHaveBeenCalled();
+  });
+
+  it("stops the guest's own page, not the app window around it", async () => {
+    const guest = makeGuest({ focused: true });
+    await guest.send("Page.stopLoading", {});
+    expect(guest.webContents.stop).toHaveBeenCalledOnce();
     expect(guest.sendCommand).not.toHaveBeenCalled();
   });
 

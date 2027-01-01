@@ -7,7 +7,11 @@ import * as Ref from "effect/Ref";
 
 import * as Electron from "electron";
 
-import { type DesktopSnapShotEvent, DEFAULT_CLIENT_SETTINGS } from "@control/contracts";
+import {
+  type DesktopSnapShotEvent,
+  DEFAULT_CLIENT_SETTINGS,
+  PREVIEW_RESTORE_SRC,
+} from "@control/contracts";
 
 import * as DesktopAssets from "../app/DesktopAssets.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
@@ -526,6 +530,8 @@ export const make = Effect.gen(function* () {
         event.preventDefault();
         return;
       }
+      // Loads nothing, so the page can still take the tab's history once it registers.
+      if (params.src === PREVIEW_RESTORE_SRC) params.src = "";
       webPreferences.sandbox = true;
       webPreferences.nodeIntegration = false;
       webPreferences.nodeIntegrationInSubFrames = false;

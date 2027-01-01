@@ -2,6 +2,7 @@ import {
   DEFAULT_CLIENT_SETTINGS,
   EnvironmentId,
   FILL_PREVIEW_VIEWPORT,
+  PREVIEW_RESTORE_SRC,
   ThreadId,
   type ClientSettings,
   type DesktopPreviewBridge,
@@ -176,7 +177,7 @@ describe("HostedBrowserWebview settings hydration", () => {
       await retry;
     });
 
-    expect(acquire).toHaveBeenCalledExactlyOnceWith(runtimeTabId, undefined);
+    expect(acquire).toHaveBeenCalledExactlyOnceWith(runtimeTabId, undefined, undefined);
     expect(mocks.getPreviewConfig).toHaveBeenCalledExactlyOnceWith(threadRef.environmentId, "work");
     expect(createGuest).toHaveBeenCalledOnce();
     expect(createGuest).toHaveBeenCalledWith(
@@ -198,6 +199,81 @@ describe("HostedBrowserWebview settings hydration", () => {
     expect(mocks.registerWebview).toHaveBeenCalledExactlyOnceWith(runtimeTabId, 41);
     expect(mocks.closeTab).not.toHaveBeenCalled();
     expect(mocks.setClientSettings).not.toHaveBeenCalled();
+  });
+});
+
+describe("HostedBrowserWebview history", () => {
+  const mount = async (history?: { entries: { url: string; title: string }[]; index: number }) => {
+    mocks.getClientSettings.mockResolvedValue(DEFAULT_CLIENT_SETTINGS);
+    await ensureClientSettingsHydrated();
+    const guests: Array<{ src: string; node: EventTarget }> = [];
+    await act(async () => {
+      renderer = create(
+        <HostedBrowserWebview
+          threadRef={{ environmentId: EnvironmentId.make("env"), threadId: ThreadId.make("t") }}
+          tabId="server-tab"
+          runtimeTabId="history-tab"
+          initialUrl="https://a.test/two"
+          history={history}
+          viewport={FILL_PREVIEW_VIEWPORT}
+          pictureInPicture={false}
+          profileId={undefined}
+          zoomFactor={1}
+        />,
+        {
+          createNodeMock: (element) => {
+            if (element.type !== "webview")
+              return { scrollLeft: 0, scrollTop: 0, scrollTo: () => undefined };
+            const node = Object.assign(new EventTarget(), { getWebContentsId: () => 41 });
+            guests.push({ src: (element.props as { src: string }).src, node });
+            return node;
+          },
+        },
+      );
+    });
+    return guests;
+  };
+
+  it("leaves a tab with a history for the desktop to fill, instead of loading its address", async () => {
+    const history = {
+      entries: ["one", "two"].map((title) => ({ url: `https://a.test/${title}`, title })),
+      index: 1,
+    };
+    const guests = await mount(history);
+    expect(guests.map((guest) => guest.src)).toEqual([PREVIEW_RESTORE_SRC]);
+    expect(mocks.createTab).toHaveBeenCalledExactlyOnceWith(
+      "history-tab",
+      expect.objectContaining({ history }),
+    );
+  });
+
+  it("registers a page whose element could not name it yet when it attached", async () => {
+    const guests = await mount({ entries: [{ url: "https://a.test/", title: "" }], index: 0 });
+    mocks.registerWebview.mockClear();
+    vi.useFakeTimers();
+    const node = guests[0]!.node as EventTarget & { getWebContentsId: () => number };
+    node.getWebContentsId = () => {
+      throw new Error("The WebView must be attached to the DOM");
+    };
+    await act(async () => {
+      node.dispatchEvent(new Event("did-attach"));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(mocks.registerWebview).not.toHaveBeenCalled();
+    node.getWebContentsId = () => 41;
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    expect(mocks.registerWebview).toHaveBeenCalledExactlyOnceWith("history-tab", 41);
+  });
+
+  it("does the same for the page that replaces a crashed one", async () => {
+    const guests = await mount();
+    expect(guests.map((guest) => guest.src)).toEqual(["https://a.test/two"]);
+    vi.useFakeTimers();
+    await act(async () => {
+      guests[0]!.node.dispatchEvent(new Event("render-process-gone"));
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
+    expect(guests.map((guest) => guest.src)).toEqual(["https://a.test/two", PREVIEW_RESTORE_SRC]);
   });
 });
 

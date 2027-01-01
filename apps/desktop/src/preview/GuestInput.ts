@@ -3,7 +3,7 @@
  *
  * Chromium's CDP reload acts on the outermost page, and a `<webview>` guest sits
  * inside the app's own, so it would restart the whole app window and every tab
- * in it. Reloads go to the guest directly.
+ * in it. Reloads go to the guest directly, and so does stopping a load.
  *
  * Chromium sends a page's CDP key and text input to whichever frame holds focus
  * in the window. A `<webview>` guest shares that focus with the app around it,
@@ -119,7 +119,13 @@ const evaluate = async (debuggee: Electron.Debugger, expression: string) => {
   return reply.result?.value;
 };
 
-/** Sends one command to the guest's page, keeping reloads, key and text input inside it. */
+const remoteWheels = new WeakMap<Electron.WebContents, number>();
+
+/** Whether an agent, or someone streaming the tab, was just scrolling it rather than the owner. */
+export const scrolledRemotely = (webContents: Electron.WebContents) =>
+  performance.now() - (remoteWheels.get(webContents) ?? -Infinity) < 1_000;
+
+/** Sends one command to the guest's page, keeping loads, key and text input inside it. */
 export const sendPageCommand = async (
   webContents: Electron.WebContents,
   debuggee: Electron.Debugger,
@@ -131,6 +137,12 @@ export const sendPageCommand = async (
     else webContents.reload();
     return {};
   }
+  if (method === "Page.stopLoading") {
+    webContents.stop();
+    return {};
+  }
+  if (method === "Input.dispatchMouseEvent" && params["type"] === "mouseWheel")
+    remoteWheels.set(webContents, performance.now());
   if (!FOCUS_ROUTED_INPUT.has(method) || webContents.focusedFrame) {
     return debuggee.sendCommand(method, params);
   }

@@ -29,6 +29,7 @@ import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as BrowserSession from "./BrowserSession.ts";
 import * as LoginVault from "../logins/LoginVault.ts";
 import * as DesktopBrowserHost from "./DesktopBrowserHost.ts";
+import { sendPageCommand } from "./GuestInput.ts";
 import * as PreviewManager from "./Manager.ts";
 
 describe("fitPictureInPictureContentSize", () => {
@@ -193,6 +194,7 @@ const {
   mkdir,
   previewSession,
   showItemInFolder,
+  swipeSetting,
   webviewSend,
   writeFile,
   writeClipboard,
@@ -208,6 +210,7 @@ const {
   mkdir: vi.fn((_path: string) => undefined),
   previewSession: { on: vi.fn() },
   showItemInFolder: vi.fn(),
+  swipeSetting: vi.fn(() => true),
   webviewSend: vi.fn(),
   writeFile: vi.fn((_path: string, _data: Uint8Array) => undefined),
   writeClipboard: vi.fn(async () => undefined),
@@ -231,6 +234,9 @@ vi.mock("electron", () => ({
   },
   session: {
     fromPartition: vi.fn(),
+  },
+  systemPreferences: {
+    isSwipeTrackingFromScrollEventsEnabled: swipeSetting,
   },
   webContents: {
     fromId,
@@ -327,6 +333,13 @@ type TestPreviewWebContents = Electron.WebContents & {
   readonly setBackgroundThrottling: ReturnType<typeof vi.fn<(enabled: boolean) => void>>;
 };
 
+const makeNavigationHistory = () => ({
+  canGoBack: () => false,
+  canGoForward: () => false,
+  getActiveIndex: () => 0,
+  getAllEntries: (): Electron.NavigationEntry[] => [],
+});
+
 const makeTestHostWebContents = (): TestHostWebContents => {
   let handler: TestDisplayMediaHandler | undefined;
   return {
@@ -366,9 +379,9 @@ const makeTestPreviewWebContents = (
     isCurrentlyAudible: () => false,
     on: vi.fn(),
     off: vi.fn(),
-    ipc: { on: vi.fn(), off: vi.fn() },
+    ipc: { on: vi.fn(), off: vi.fn(), handle: vi.fn(), removeHandler: vi.fn() },
     send: webviewSend,
-    navigationHistory: { canGoBack: () => false, canGoForward: () => false },
+    navigationHistory: makeNavigationHistory(),
     setIgnoreMenuShortcuts: vi.fn(),
     setWindowOpenHandler: vi.fn(),
     debugger: {
@@ -476,10 +489,10 @@ const makeFaviconWebContents = (options?: {
       listeners.set(event, listener);
     }),
     off,
-    ipc: { on: vi.fn(), off: vi.fn() },
+    ipc: { on: vi.fn(), off: vi.fn(), handle: vi.fn(), removeHandler: vi.fn() },
     send: webviewSend,
     session: { fetch },
-    navigationHistory: { canGoBack: () => false, canGoForward: () => false },
+    navigationHistory: makeNavigationHistory(),
     setIgnoreMenuShortcuts: vi.fn(),
     setWindowOpenHandler: vi.fn(),
     executeJavaScriptInIsolatedWorld,
@@ -630,6 +643,179 @@ describe("PreviewManager", () => {
         expect(preventDefault).toHaveBeenCalledOnce();
         expect(preview.reload).toHaveBeenCalledOnce();
         expect(sendInputEvent).not.toHaveBeenCalled();
+      }),
+    ),
+  );
+
+  effectIt.effect("steps the focused guest's own history for its back and forward shortcuts", () =>
+    withManager((manager) =>
+      Effect.gen(function* () {
+        const preview = makeFaviconWebContents();
+        const send = vi.fn();
+        const goBack = vi.fn();
+        const goForward = vi.fn();
+        Object.assign(preview.webContents, {
+          hostWebContents: { isDestroyed: () => false, send },
+          navigationHistory: {
+            ...makeNavigationHistory(),
+            canGoBack: () => true,
+            canGoForward: () => true,
+            goBack,
+            goForward,
+          },
+        });
+        fromId.mockReturnValue(preview.webContents);
+        getFocusedWebContents.mockReturnValue(preview.webContents as never);
+        yield* manager.createTab("tab_keys_back");
+        yield* manager.registerWebview("tab_keys_back", 42);
+        yield* manager.setForwardedShortcuts([
+          { command: "preview.back", shortcut: parseKeybindingShortcut("mod+[")! },
+          { command: "preview.forward", shortcut: parseKeybindingShortcut("mod+]")! },
+        ]);
+        const press = (key: string) =>
+          preview.listeners.get("before-input-event")!(
+            { preventDefault: vi.fn() } as never,
+            { type: "keyDown", key, meta: true, control: false, shift: false, alt: false } as never,
+          );
+        press("[");
+        expect(goBack).toHaveBeenCalledOnce();
+        expect(goForward).not.toHaveBeenCalled();
+        press("]");
+        expect(goForward).toHaveBeenCalledOnce();
+        // The app would answer these by leaving the chat.
+        expect(send).not.toHaveBeenCalled();
+      }),
+    ),
+  );
+
+  const entry = (path: string) => ({ url: `https://a.test/${path}`, title: path });
+  /** A guest that attached without loading anything, or one that shows `history`. */
+  const makeHistoryGuest = (
+    id: number,
+    history?: { entries: Electron.NavigationEntry[]; index: number },
+  ) => {
+    const restore = vi.fn(async () => undefined);
+    const loadURL = vi.fn(async () => undefined);
+    const guest = Object.assign(
+      makeTestPreviewWebContents(async () => undefined as never, id),
+      {
+        getURL: () => history?.entries[history.index]?.url ?? "",
+        loadURL,
+        navigationHistory: {
+          ...makeNavigationHistory(),
+          getEntryAtIndex: (index: number) => history?.entries[index],
+          getActiveIndex: () => history?.index ?? 0,
+          getAllEntries: () => history?.entries ?? [],
+          restore,
+        },
+      },
+    );
+    const settle = () => {
+      const call = vi
+        .mocked(guest.on)
+        .mock.calls.find(([event]) => (event as string) === "did-stop-loading");
+      (call![1] as unknown as () => void)();
+    };
+    return { guest, restore, loadURL, settle };
+  };
+
+  effectIt.effect("a crashed page's replacement gets its history, not just its address", () =>
+    withManager((manager) =>
+      Effect.gen(function* () {
+        const crashed = makeHistoryGuest(42, {
+          entries: [entry("one"), { ...entry("two"), pageState: "form" }, entry("three")],
+          index: 1,
+        });
+        const fresh = makeHistoryGuest(43);
+        fromId.mockImplementation((id) => (id === 42 ? crashed.guest : fresh.guest) as never);
+        yield* manager.createTab("tab_crash");
+        yield* manager.registerWebview("tab_crash", 42);
+        crashed.settle();
+        yield* Effect.yieldNow;
+        expect(crashed.restore).not.toHaveBeenCalled();
+        yield* manager.registerWebview("tab_crash", 43);
+        yield* Effect.yieldNow;
+        expect(fresh.restore).toHaveBeenCalledExactlyOnceWith({
+          entries: [entry("one"), entry("two"), entry("three")],
+          index: 1,
+        });
+        expect(fresh.loadURL).not.toHaveBeenCalled();
+      }),
+    ),
+  );
+
+  effectIt.effect("a tab opened with a history starts from it, until it is closed", () =>
+    withManager((manager) =>
+      Effect.gen(function* () {
+        const history = { entries: [entry("one"), entry("two")], index: 0 };
+        const first = makeHistoryGuest(42);
+        fromId.mockReturnValue(first.guest as never);
+        yield* manager.createTab("tab_restart", { history });
+        yield* manager.registerWebview("tab_restart", 42);
+        yield* Effect.yieldNow;
+        expect(first.restore).toHaveBeenCalledExactlyOnceWith(history);
+        yield* manager.closeTab("tab_restart");
+        const second = makeHistoryGuest(43);
+        fromId.mockReturnValue(second.guest as never);
+        yield* manager.createTab("tab_restart");
+        yield* manager.registerWebview("tab_restart", 43);
+        yield* Effect.yieldNow;
+        expect(second.restore).not.toHaveBeenCalled();
+        expect(second.loadURL).toHaveBeenCalledExactlyOnceWith("about:blank");
+      }),
+    ),
+  );
+
+  effectIt.effect("one swipe turns one page, and only the owner's fingers do", () =>
+    withManager((manager) =>
+      Effect.gen(function* () {
+        const goBack = vi.fn();
+        const { guest } = makeHistoryGuest(42, { entries: [entry("one"), entry("two")], index: 1 });
+        Object.assign(guest.navigationHistory, { canGoBack: () => true, goBack });
+        fromId.mockReturnValue(guest as never);
+        yield* manager.createTab("tab_swipe");
+        yield* manager.registerWebview("tab_swipe", 42);
+        const ipc = guest.ipc as unknown as Record<"on" | "handle", ReturnType<typeof vi.fn>>;
+        const listener = (method: "on" | "handle", channel: string) =>
+          ipc[method].mock.calls.find(([name]) => name === channel)![1] as (
+            ...args: ReadonlyArray<unknown>
+          ) => unknown;
+        const available = () => listener("handle", "preview:swipe-available")();
+        const now = vi.spyOn(performance, "now");
+        yield* Effect.addFinalizer(() => Effect.sync(() => now.mockRestore()));
+        now.mockReturnValue(10_000);
+        expect(available()).toEqual({ back: true, forward: false });
+
+        listener("on", "preview:swipe-navigate")({}, { direction: "back" });
+        yield* Effect.yieldNow;
+        listener("on", "preview:swipe-navigate")({}, { direction: "back" });
+        yield* Effect.yieldNow;
+        expect(goBack).toHaveBeenCalledOnce();
+        // The next page feels the same fingers still gliding.
+        const wheel = vi
+          .mocked(guest.on)
+          .mock.calls.find(([event]) => (event as string) === "input-event")![1] as (
+          ...args: ReadonlyArray<unknown>
+        ) => void;
+        now.mockReturnValue(10_100);
+        wheel({}, { type: "mouseWheel" });
+        expect(available()).toEqual({ back: false, forward: false });
+        now.mockReturnValue(10_400);
+        wheel({}, { type: "mouseWheel" });
+        expect(available()).toEqual({ back: true, forward: false });
+
+        // An agent scrolling sideways, or someone streaming the tab from a phone.
+        const debuggee = { sendCommand: vi.fn(async () => undefined) };
+        yield* Effect.promise(() =>
+          sendPageCommand(guest as never, debuggee as never, "Input.dispatchMouseEvent", {
+            type: "mouseWheel",
+          }),
+        );
+        expect(available()).toEqual({ back: false, forward: false });
+        now.mockReturnValue(12_000);
+        swipeSetting.mockReturnValueOnce(false);
+        expect(available()).toEqual({ back: false, forward: false });
+        expect(available()).toEqual({ back: true, forward: false });
       }),
     ),
   );
@@ -898,9 +1084,9 @@ describe("PreviewManager", () => {
             listeners.set(event, listener);
           }),
           off: vi.fn(),
-          ipc: { on: vi.fn(), off: vi.fn() },
+          ipc: { on: vi.fn(), off: vi.fn(), handle: vi.fn(), removeHandler: vi.fn() },
           send: webviewSend,
-          navigationHistory: { canGoBack: () => false, canGoForward: () => false },
+          navigationHistory: makeNavigationHistory(),
           setIgnoreMenuShortcuts: vi.fn(),
           setWindowOpenHandler: vi.fn(),
           debugger: {
@@ -991,9 +1177,9 @@ describe("PreviewManager", () => {
           loadURL: vi.fn(async () => undefined),
           on: vi.fn(),
           off: vi.fn(),
-          ipc: { on: vi.fn(), off: vi.fn() },
+          ipc: { on: vi.fn(), off: vi.fn(), handle: vi.fn(), removeHandler: vi.fn() },
           send: webviewSend,
-          navigationHistory: { canGoBack: () => false, canGoForward: () => false },
+          navigationHistory: makeNavigationHistory(),
           setIgnoreMenuShortcuts: vi.fn(),
           setWindowOpenHandler: vi.fn(),
           get debugger() {
@@ -1496,9 +1682,9 @@ describe("PreviewManager", () => {
             listeners.set(event, listener);
           }),
           off: vi.fn(),
-          ipc: { on: vi.fn(), off: vi.fn() },
+          ipc: { on: vi.fn(), off: vi.fn(), handle: vi.fn(), removeHandler: vi.fn() },
           send: webviewSend,
-          navigationHistory: { canGoBack: () => false, canGoForward: () => false },
+          navigationHistory: makeNavigationHistory(),
           setIgnoreMenuShortcuts: vi.fn(),
           setWindowOpenHandler: vi.fn(),
           debugger: {
@@ -1561,9 +1747,9 @@ describe("PreviewManager", () => {
           isCurrentlyAudible: () => false,
           on: vi.fn(),
           off: vi.fn(),
-          ipc: { on: vi.fn(), off: vi.fn() },
+          ipc: { on: vi.fn(), off: vi.fn(), handle: vi.fn(), removeHandler: vi.fn() },
           send: webviewSend,
-          navigationHistory: { canGoBack: () => false, canGoForward: () => false },
+          navigationHistory: makeNavigationHistory(),
           setIgnoreMenuShortcuts: vi.fn(),
           setWindowOpenHandler: vi.fn(),
           debugger: {
@@ -1602,9 +1788,9 @@ describe("PreviewManager", () => {
           isCurrentlyAudible: () => false,
           on: vi.fn(),
           off: vi.fn(),
-          ipc: { on: vi.fn(), off: vi.fn() },
+          ipc: { on: vi.fn(), off: vi.fn(), handle: vi.fn(), removeHandler: vi.fn() },
           send: webviewSend,
-          navigationHistory: { canGoBack: () => false, canGoForward: () => false },
+          navigationHistory: makeNavigationHistory(),
           setIgnoreMenuShortcuts: vi.fn(),
           setWindowOpenHandler: vi.fn(),
           debugger: {
@@ -1649,9 +1835,9 @@ describe("PreviewManager", () => {
           isCurrentlyAudible: () => false,
           on: vi.fn(),
           off: vi.fn(),
-          ipc: { on: vi.fn(), off: vi.fn() },
+          ipc: { on: vi.fn(), off: vi.fn(), handle: vi.fn(), removeHandler: vi.fn() },
           send: webviewSend,
-          navigationHistory: { canGoBack: () => false, canGoForward: () => false },
+          navigationHistory: makeNavigationHistory(),
           setIgnoreMenuShortcuts: vi.fn(),
           setWindowOpenHandler: vi.fn(),
           debugger: {
@@ -1705,9 +1891,9 @@ describe("PreviewManager", () => {
               isCurrentlyAudible: () => false,
               on: vi.fn(),
               off: vi.fn(),
-              ipc: { on: vi.fn(), off: vi.fn() },
+              ipc: { on: vi.fn(), off: vi.fn(), handle: vi.fn(), removeHandler: vi.fn() },
               send: webviewSend,
-              navigationHistory: { canGoBack: () => false, canGoForward: () => false },
+              navigationHistory: makeNavigationHistory(),
               setIgnoreMenuShortcuts: vi.fn(),
               setWindowOpenHandler: vi.fn(),
               debugger: {
@@ -1803,9 +1989,9 @@ describe("PreviewManager", () => {
       once: (event: string, listener: () => void) => {
         listeners.set(event, listener);
       },
-      ipc: { on: vi.fn(), off: vi.fn() },
+      ipc: { on: vi.fn(), off: vi.fn(), handle: vi.fn(), removeHandler: vi.fn() },
       send: webviewSend,
-      navigationHistory: { canGoBack: () => false, canGoForward: () => false },
+      navigationHistory: makeNavigationHistory(),
       setIgnoreMenuShortcuts: vi.fn(),
       setWindowOpenHandler: vi.fn(),
       debugger: {
@@ -1934,9 +2120,9 @@ describe("PreviewManager", () => {
         off: vi.fn((event: string) => {
           listeners.delete(event);
         }),
-        ipc: { on: vi.fn(), off: vi.fn() },
+        ipc: { on: vi.fn(), off: vi.fn(), handle: vi.fn(), removeHandler: vi.fn() },
         send: webviewSend,
-        navigationHistory: { canGoBack: () => false, canGoForward: () => false },
+        navigationHistory: makeNavigationHistory(),
         setIgnoreMenuShortcuts: vi.fn(),
         setWindowOpenHandler: vi.fn(),
         debugger: {
@@ -2270,9 +2456,9 @@ describe("PreviewManager", () => {
             listeners.set(event, listener);
           }),
           off: vi.fn(),
-          ipc: { on: vi.fn(), off: vi.fn() },
+          ipc: { on: vi.fn(), off: vi.fn(), handle: vi.fn(), removeHandler: vi.fn() },
           send: webviewSend,
-          navigationHistory: { canGoBack: () => false, canGoForward: () => false },
+          navigationHistory: makeNavigationHistory(),
           setIgnoreMenuShortcuts: vi.fn(),
           setWindowOpenHandler: vi.fn(),
           debugger: {
@@ -2363,9 +2549,9 @@ describe("PreviewManager", () => {
             listeners.set(event, listener);
           }),
           off: vi.fn(),
-          ipc: { on: vi.fn(), off: vi.fn() },
+          ipc: { on: vi.fn(), off: vi.fn(), handle: vi.fn(), removeHandler: vi.fn() },
           send: webviewSend,
-          navigationHistory: { canGoBack: () => false, canGoForward: () => false },
+          navigationHistory: makeNavigationHistory(),
           setIgnoreMenuShortcuts: vi.fn(),
           setWindowOpenHandler: vi.fn(),
           debugger: {
@@ -2951,9 +3137,9 @@ describe("PreviewManager", () => {
             isCurrentlyAudible: () => false,
             on: vi.fn(),
             off: vi.fn(),
-            ipc: { on: vi.fn(), off: vi.fn() },
+            ipc: { on: vi.fn(), off: vi.fn(), handle: vi.fn(), removeHandler: vi.fn() },
             send: webviewSend,
-            navigationHistory: { canGoBack: () => false, canGoForward: () => false },
+            navigationHistory: makeNavigationHistory(),
             setIgnoreMenuShortcuts: vi.fn(),
             setWindowOpenHandler: vi.fn(),
             debugger: {
@@ -3241,6 +3427,8 @@ describe("PreviewManager", () => {
                 callback: (event: unknown, input: unknown) => Fiber.Fiber<void, never> | undefined,
               ) => callbacks.set(channel, callback),
               off: vi.fn(),
+              handle: vi.fn(),
+              removeHandler: vi.fn(),
             },
           },
         );
@@ -3493,9 +3681,9 @@ describe("PreviewManager", () => {
           isCurrentlyAudible: () => false,
           on: vi.fn(),
           off: vi.fn(),
-          ipc: { on: vi.fn(), off: vi.fn() },
+          ipc: { on: vi.fn(), off: vi.fn(), handle: vi.fn(), removeHandler: vi.fn() },
           send: webviewSend,
-          navigationHistory: { canGoBack: () => false, canGoForward: () => false },
+          navigationHistory: makeNavigationHistory(),
           setIgnoreMenuShortcuts: vi.fn(),
           setWindowOpenHandler: vi.fn(),
           debugger: {
@@ -4054,9 +4242,15 @@ describe("PreviewManager", () => {
             });
           }),
           off: vi.fn(),
-          ipc: { on: vi.fn(), off: vi.fn(), removeListener: vi.fn() },
+          ipc: {
+            on: vi.fn(),
+            off: vi.fn(),
+            removeListener: vi.fn(),
+            handle: vi.fn(),
+            removeHandler: vi.fn(),
+          },
           send: webviewSend,
-          navigationHistory: { canGoBack: () => false, canGoForward: () => false },
+          navigationHistory: makeNavigationHistory(),
           setIgnoreMenuShortcuts: vi.fn(),
           setWindowOpenHandler: vi.fn(),
           debugger: {
@@ -4119,6 +4313,8 @@ describe("PreviewManager", () => {
                       },
                     ),
                     off: vi.fn(),
+                    handle: vi.fn(),
+                    removeHandler: vi.fn(),
                     removeListener: vi.fn(),
                   },
                 }),
@@ -4200,10 +4396,12 @@ describe("PreviewManager", () => {
               if (channel === "preview:element-picked") onPicked = listener;
             }),
             off: vi.fn(),
+            handle: vi.fn(),
+            removeHandler: vi.fn(),
             removeListener: vi.fn(),
           },
           send: webviewSend,
-          navigationHistory: { canGoBack: () => false, canGoForward: () => false },
+          navigationHistory: makeNavigationHistory(),
           setIgnoreMenuShortcuts: vi.fn(),
           setWindowOpenHandler: vi.fn(),
           debugger: {
@@ -4278,10 +4476,12 @@ describe("PreviewManager", () => {
               if (channel === "preview:element-picked") onPicked = listener;
             }),
             off: vi.fn(),
+            handle: vi.fn(),
+            removeHandler: vi.fn(),
             removeListener: vi.fn(),
           },
           send: webviewSend,
-          navigationHistory: { canGoBack: () => false, canGoForward: () => false },
+          navigationHistory: makeNavigationHistory(),
           setIgnoreMenuShortcuts: vi.fn(),
           setWindowOpenHandler: vi.fn(),
           debugger: {
@@ -4354,6 +4554,8 @@ describe("PreviewManager", () => {
             },
             canGoBack: () => urls.length > 1,
             canGoForward: () => false,
+            getActiveIndex: () => urls.length - 1,
+            getAllEntries: () => urls.map((url) => ({ url, title: "" })),
           },
         });
         fromId.mockReturnValue(guest.webContents);
@@ -4392,6 +4594,8 @@ describe("PreviewManager", () => {
               }
             },
             off: vi.fn(),
+            handle: vi.fn(),
+            removeHandler: vi.fn(),
           },
         });
         fromId.mockReturnValue(guest.webContents);
@@ -4446,11 +4650,15 @@ describe("PreviewManager", () => {
               if (channel === "preview:mouse-navigate") mouseNavigate = listener;
             }),
             off: vi.fn(),
+            handle: vi.fn(),
+            removeHandler: vi.fn(),
           },
           send: webviewSend,
           navigationHistory: {
             canGoBack: () => canGoBack,
             canGoForward: () => true,
+            getActiveIndex: () => 0,
+            getAllEntries: () => [],
             goBack,
             goForward,
           },

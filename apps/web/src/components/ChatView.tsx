@@ -261,11 +261,10 @@ import {
 import {
   isPreviewSupportedInRuntime,
   setActivePreviewTab,
-  useThreadPreviewState,
+  readThreadPreviewState,
 } from "../previewStateStore";
 import { BrowserSettingsReadError, openUrlInPreview } from "../browser/openFileInPreview";
 import { resolveDiscoveredServerUrl } from "../browser/browserTargetResolver";
-import { previewRuntimeTabId } from "../browser/previewRuntimeTabId";
 import { addBrowserSurface } from "./preview/addBrowserSurface";
 import { closePreviewSession } from "./preview/closePreviewSession";
 import { ThreadPreviewMiniPlayer } from "./preview/ThreadPreviewMiniPlayer";
@@ -283,7 +282,8 @@ import { pullRequestPanelContext } from "./pullRequest/pullRequestDetail.logic";
 import { PullRequestDetailPanel } from "./pullRequest/PullRequestDetailPanel";
 import { PullRequestDetailGhost } from "./pullRequest/PullRequestGhosts";
 import { PullRequestsUnavailableState } from "./pullRequest/PullRequestsUnavailableState";
-import { type PanelTabsConfig, RightPanelTabs } from "./RightPanelTabs";
+import type { PanelTabsConfig } from "./RightPanelTabs";
+import { PreviewSurfaceSync, ThreadRightPanelTabs } from "./preview/ThreadPreviewPanel";
 import { GitGraphPanel } from "./git/GitGraphPanel";
 import { OutputsPanel } from "./outputs/OutputsPanel";
 import { filedOutputsFromTimeline } from "./outputs/threadOutputs";
@@ -2318,16 +2318,6 @@ export default function ChatView(props: ChatViewProps) {
   const activeRightPanelSurface = useRightPanelStore((state) =>
     selectActiveRightPanelSurface(state.byThreadKey, activeThreadRef),
   );
-  const activePreviewState = useThreadPreviewState(activeThreadRef);
-  const activePreviewServerEpoch = activePreviewState.serverEpoch;
-  const previewSessionsReady = !activeEnvironmentServerBrowser || activePreviewState.listLoaded;
-  const resolvePreviewRuntimeTabId = useMemo(
-    () =>
-      activeThreadRef
-        ? (tabId: string) => previewRuntimeTabId(activeThreadRef, activePreviewServerEpoch, tabId)
-        : undefined,
-    [activeThreadRef, activePreviewServerEpoch],
-  );
   const activePreviewMiniPlayer = usePreviewMiniPlayerStore((state) =>
     selectThreadPreviewMiniPlayer(state.byThreadKey, activeThreadRef),
   );
@@ -2403,34 +2393,6 @@ export default function ChatView(props: ChatViewProps) {
       threadPanelPresentation,
     ),
   );
-
-  useEffect(() => {
-    if (!activeThreadRef || !previewSessionsReady) return;
-    const hiddenTabIds = new Set(
-      Object.values(activePreviewState.sessions)
-        .filter((session) => session.runtime === "server" && session.reveal === false)
-        .map((session) => session.tabId),
-    );
-    useRightPanelStore
-      .getState()
-      .reconcileBrowserSurfaces(
-        activeThreadRef,
-        Object.keys(activePreviewState.sessions),
-        hiddenTabIds,
-      );
-  }, [activePreviewState.sessions, activeThreadRef, previewSessionsReady]);
-
-  useEffect(() => {
-    const source = activePreviewMiniPlayer?.source;
-    if (
-      activeThreadRef &&
-      previewSessionsReady &&
-      source?.kind === "browser" &&
-      !activePreviewState.sessions[source.tabId]
-    ) {
-      usePreviewMiniPlayerStore.getState().close(activeThreadRef);
-    }
-  }, [activePreviewMiniPlayer, activePreviewState.sessions, activeThreadRef, previewSessionsReady]);
 
   const existingOpenTerminalThreadKeys = useMemo(() => {
     const existingThreadKeys = new Set<string>([...serverThreadKeys, ...draftThreadKeys]);
@@ -5464,47 +5426,6 @@ export default function ChatView(props: ChatViewProps) {
     deviceState.sessions,
     deviceState.devices,
   ]);
-  // Baseline loaded tabs so reloads never reopen previews the user dismissed.
-  const previousServerPreviewTabs = useRef(new Map<string, Map<string, string | undefined>>());
-  useEffect(() => {
-    if (!activeThreadRef || !activeEnvironmentServerBrowser || !activePreviewState.listLoaded)
-      return;
-    const threadKey = scopedThreadKey(activeThreadRef);
-    const serverSessions = Object.values(activePreviewState.sessions).filter(
-      (session) => session.runtime === "server",
-    );
-    const previous = previousServerPreviewTabs.current.get(threadKey);
-    previousServerPreviewTabs.current.set(
-      threadKey,
-      new Map(serverSessions.map((session) => [session.tabId, session.revealRequest?.id])),
-    );
-    if (!previous) return;
-    for (const session of serverSessions) {
-      const requested = session.revealRequest;
-      const fresh = requested
-        ? previous.get(session.tabId) !== requested.id
-        : !previous.has(session.tabId);
-      if (!fresh || session.reveal !== true) continue;
-      if (!autoShowFloatingPreview && requested?.force !== true) continue;
-      const surface = rightPanelState.surfaces.find(
-        (surface) => surface.kind === "preview" && surface.resourceId === session.tabId,
-      );
-      if (surface && requested?.force === true) {
-        useRightPanelStore.getState().activateSurface(activeThreadRef, surface.id);
-      } else if (!surface) {
-        usePreviewMiniPlayerStore
-          .getState()
-          .open(activeThreadRef, browserMiniPlayerSource(session.tabId));
-      }
-    }
-  }, [
-    activeEnvironmentServerBrowser,
-    activePreviewState.listLoaded,
-    activePreviewState.sessions,
-    activeThreadRef,
-    autoShowFloatingPreview,
-    rightPanelState.surfaces,
-  ]);
   // A floating device follows its session: once the agent or another client
   // closes the device there is nothing left to stream.
   useEffect(() => {
@@ -5815,14 +5736,13 @@ export default function ChatView(props: ChatViewProps) {
       return;
     }
     if (!canOperatePreview) return;
-    const activeTabId = activePreviewState.activeTabId;
+    const { activeTabId } = readThreadPreviewState(activeThreadRef);
     if (activeTabId) {
       useRightPanelStore.getState().openBrowser(activeThreadRef, activeTabId);
     } else {
       createBrowserSurface();
     }
   }, [
-    activePreviewState.activeTabId,
     activeThreadRef,
     browserAvailable,
     canOperatePreview,
@@ -6051,7 +5971,7 @@ export default function ChatView(props: ChatViewProps) {
         if (canOperatePreview && surface.kind === "preview" && surface.resourceId) {
           void closePreviewSession({
             closePreview,
-            snapshot: activePreviewState.sessions[surface.resourceId] ?? null,
+            snapshot: readThreadPreviewState(activeThreadRef).sessions[surface.resourceId] ?? null,
             tabId: surface.resourceId,
             threadRef: activeThreadRef,
           });
@@ -6070,21 +5990,16 @@ export default function ChatView(props: ChatViewProps) {
         }
       }
     },
-    [
-      activeThreadRef,
-      activePreviewState.sessions,
-      canOperatePreview,
-      closePreview,
-      closeTerminalMutation,
-      storeCloseTerminal,
-    ],
+    [activeThreadRef, canOperatePreview, closePreview, closeTerminalMutation, storeCloseTerminal],
   );
   const closeAfterAgentBrowserConfirmation = useCallback(
     (surfaces: readonly RightPanelSurface[], closeSurfaces: () => void) => {
-      const message = agentControlledBrowserCloseConfirmation(
-        surfaces,
-        activePreviewState.desktopByTabId,
-      );
+      const message = activeThreadRef
+        ? agentControlledBrowserCloseConfirmation(
+            surfaces,
+            readThreadPreviewState(activeThreadRef).desktopByTabId,
+          )
+        : null;
       if (!message) {
         closeSurfaces();
         return;
@@ -6098,7 +6013,7 @@ export default function ChatView(props: ChatViewProps) {
         () => undefined,
       );
     },
-    [activePreviewState.desktopByTabId],
+    [activeThreadRef],
   );
   const syncActivePreviewSurface = useCallback(() => {
     if (!activeThreadRef) return;
@@ -12049,6 +11964,11 @@ export default function ChatView(props: ChatViewProps) {
             {canOperatePreview && activeThreadRef && activeEnvironmentServerBrowser ? (
               <PreviewSessionSync threadRef={activeThreadRef} />
             ) : null}
+            <PreviewSurfaceSync
+              threadRef={activeThreadRef}
+              serverBrowser={activeEnvironmentServerBrowser}
+              autoShowFloatingPreview={autoShowFloatingPreview}
+            />
             <ThreadVisitWatermark threadRef={routeThreadRef} />
             {activeThreadRef &&
             activePreviewMiniPlayer &&
@@ -12136,7 +12056,8 @@ export default function ChatView(props: ChatViewProps) {
       </div>
 
       {rightPanelPresent && !shouldUsePlanSidebarSheet && activeThreadRef ? (
-        <RightPanelTabs
+        <ThreadRightPanelTabs
+          threadRef={activeThreadRef}
           mode="inline"
           open={rightPanelOpen}
           keybindings={keybindings}
@@ -12144,12 +12065,8 @@ export default function ChatView(props: ChatViewProps) {
           maximized={rightPanelMaximized}
           inlineSize={previewPanelInlineSize}
           surfaces={renderedRightPanelSurfaces}
-          environmentId={activeThreadRef.environmentId}
           activeSurfaceId={renderedRightPanelSurface?.id ?? null}
           pendingSurfaceIds={pendingFileSurfaceIds}
-          previewSessions={activePreviewState.sessions}
-          desktopByTabId={activePreviewState.desktopByTabId}
-          previewRuntimeTabId={resolvePreviewRuntimeTabId}
           terminalLabelsById={activeTerminalLabelsById}
           onActivate={activateRightPanelSurface}
           onCloseSurface={closeRightPanelSurface}
@@ -12175,7 +12092,7 @@ export default function ChatView(props: ChatViewProps) {
           tabs={rightPanelTabs}
         >
           {rightPanelContent}
-        </RightPanelTabs>
+        </ThreadRightPanelTabs>
       ) : null}
       {rightPanelPresent && shouldUsePlanSidebarSheet && activeThreadRef ? (
         <RightPanelSheet
@@ -12183,7 +12100,8 @@ export default function ChatView(props: ChatViewProps) {
           open={rightPanelOpen}
           onClose={closePreviewPanel}
         >
-          <RightPanelTabs
+          <ThreadRightPanelTabs
+            threadRef={activeThreadRef}
             mode="sheet"
             open={rightPanelOpen}
             keybindings={keybindings}
@@ -12199,12 +12117,8 @@ export default function ChatView(props: ChatViewProps) {
               ) : null
             }
             surfaces={renderedRightPanelSurfaces}
-            environmentId={activeThreadRef.environmentId}
             activeSurfaceId={renderedRightPanelSurface?.id ?? null}
             pendingSurfaceIds={pendingFileSurfaceIds}
-            previewSessions={activePreviewState.sessions}
-            desktopByTabId={activePreviewState.desktopByTabId}
-            previewRuntimeTabId={resolvePreviewRuntimeTabId}
             terminalLabelsById={activeTerminalLabelsById}
             onActivate={activateRightPanelSurface}
             onCloseSurface={closeRightPanelSurface}
@@ -12230,7 +12144,7 @@ export default function ChatView(props: ChatViewProps) {
             tabs={rightPanelTabs}
           >
             {rightPanelContent}
-          </RightPanelTabs>
+          </ThreadRightPanelTabs>
         </RightPanelSheet>
       ) : null}
 

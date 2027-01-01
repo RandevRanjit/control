@@ -7,6 +7,8 @@
  */
 export type PreviewAction =
   | "toggle-panel"
+  | "back"
+  | "forward"
   | "refresh"
   | "focus-url"
   | "zoom-in"

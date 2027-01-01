@@ -140,22 +140,29 @@ export function ReopenClosedViewShortcut() {
   useEffect(() => {
     const preview = window.desktopBridge?.preview;
     if (!preview?.setForwardedShortcuts) return;
+    // A page that has the keyboard keeps every shortcut but these. The desktop runs back and
+    // forward on the page itself.
+    const commands = [
+      "preview.back",
+      "preview.forward",
+      ...(hasHistory ? (["view.reopenClosed"] as const) : []),
+    ] as const;
     void preview
       .setForwardedShortcuts(
-        hasHistory
-          ? effectiveShortcutsForCommand(keybindings, "view.reopenClosed", {
-              context: {
-                previewFocus: true,
-                previewOpen: true,
-                terminalFocus: false,
-                terminalOpen,
-                editableFocus: false,
-                modelPickerOpen: false,
-                isDesktop: true,
-                isWeb: false,
-              },
-            }).map((shortcut) => ({ command: "view.reopenClosed", shortcut }))
-          : [],
+        commands.flatMap((command) =>
+          effectiveShortcutsForCommand(keybindings, command, {
+            context: {
+              previewFocus: true,
+              previewOpen: true,
+              terminalFocus: false,
+              terminalOpen,
+              editableFocus: false,
+              modelPickerOpen: false,
+              isDesktop: true,
+              isWeb: false,
+            },
+          }).map((shortcut) => ({ command, shortcut })),
+        ),
       )
       .catch(() => undefined);
     return () => {

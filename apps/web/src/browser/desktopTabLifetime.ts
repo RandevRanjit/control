@@ -1,3 +1,5 @@
+import type { PreviewHistory } from "@control/contracts";
+
 import { previewBridge } from "~/components/preview/previewBridge";
 
 import { browserDefaultTabState, resolveBrowserDefaults } from "./browserDefaults";
@@ -44,10 +46,14 @@ export interface AcquiredDesktopTab {
   readonly release: () => void;
 }
 
-/** `serverTab` names the server tab this desktop tab renders, so the server can drive it. */
+/**
+ * `serverTab` names the server tab this desktop tab renders, so the server can drive it, and
+ * `history` is where that tab had been before the app restarted.
+ */
 export function acquireDesktopTab(
   tabId: string,
   serverTab?: { readonly threadId: string; readonly tabId: string },
+  history?: PreviewHistory,
 ): AcquiredDesktopTab {
   const current =
     leases.get(tabId) ??
@@ -60,6 +66,7 @@ export function acquireDesktopTab(
         previewBridge?.createTab(tabId, {
           ...browserDefaultTabState(await resolveBrowserDefaults()),
           ...(serverTab === undefined ? {} : { serverTab }),
+          ...(history === undefined ? {} : { history }),
         }),
       ),
     } satisfies DesktopTabLease);

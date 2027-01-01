@@ -3,6 +3,7 @@ import * as Schema from "effect/Schema";
 import { SnapShotSource } from "./chatAttachment.ts";
 import { EnvironmentId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { BrowserProfileId } from "./browserProfile.ts";
+import { PreviewHistory } from "./preview.ts";
 import type {
   BrowserImportResult,
   BrowserImportSource,
@@ -1016,13 +1017,22 @@ export const DesktopPreviewCreateTabInputSchema = Schema.Struct({
   serverTab: Schema.optional(
     Schema.Struct({ threadId: TrimmedNonEmptyString, tabId: TrimmedNonEmptyString }),
   ),
+  history: Schema.optional(PreviewHistory),
 });
+
+/**
+ * A `<webview>` with this address loads nothing when it attaches. The desktop then gives the page
+ * the tab's history, which Chromium takes only before a first load, or else its last address.
+ */
+export const PREVIEW_RESTORE_SRC = "about:blank#control-restore";
 
 export interface DesktopPreviewTabDefaults {
   readonly zoomFactor?: number | undefined;
   readonly colorScheme?: DesktopPreviewColorScheme | undefined;
   /** A tab of the desktop's own server: the server drives it through the desktop browser channel. */
   readonly serverTab?: { readonly threadId: string; readonly tabId: string } | undefined;
+  /** Where the tab had been before the app restarted. */
+  readonly history?: PreviewHistory | undefined;
 }
 
 export const DesktopPreviewRegisterWebviewInputSchema = Schema.Struct({
@@ -1341,6 +1351,8 @@ export interface DesktopPreviewBridge {
   goBack: (tabId: string) => Promise<void>;
   goForward: (tabId: string) => Promise<void>;
   refresh: (tabId: string) => Promise<void>;
+  /** Stops the page that is loading. Absent in desktop apps older than 0.1.125. */
+  stop?: (tabId: string) => Promise<void>;
   zoomIn: (tabId: string) => Promise<void>;
   zoomOut: (tabId: string) => Promise<void>;
   resetZoom: (tabId: string) => Promise<void>;

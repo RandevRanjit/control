@@ -57,7 +57,7 @@ it.effect.each([
         Effect.provide(
           Layer.merge(
             ServerConfig.layerTest(process.cwd(), { prefix: "control-preview-controls-" }).pipe(
-              Layer.provide(NodeServices.layer),
+              Layer.provideMerge(NodeServices.layer),
             ),
             NodeCrypto.layer,
           ),
@@ -124,7 +124,7 @@ it.effect("close reports why the server browser refused to close a tab", () =>
         Effect.provide(
           Layer.merge(
             ServerConfig.layerTest(process.cwd(), { prefix: "control-preview-controls-" }).pipe(
-              Layer.provide(NodeServices.layer),
+              Layer.provideMerge(NodeServices.layer),
             ),
             NodeCrypto.layer,
           ),

@@ -1,5 +1,6 @@
 /**
- * In-memory PreviewManager implementation.
+ * In-memory PreviewManager implementation. The owner's own tabs are also saved, and come back
+ * under the same ids after a restart (`SavedTabs`).
  *
  * Sessions are keyed by `(threadId, tabId)`; a single thread can host
  * multiple tabs (browser-style). `open` always creates a new tab — tab
@@ -12,6 +13,7 @@
 import {
   type PreviewCloseInput,
   type PreviewEvent,
+  type PreviewHistory,
   type PreviewError,
   PreviewInvalidUrlError,
   type PreviewListInput,
@@ -37,10 +39,13 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
+import * as Queue from "effect/Queue";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as SynchronizedRef from "effect/SynchronizedRef";
 import { PreviewControlRequiredError } from "@control/contracts";
+
+import * as SavedTabs from "./SavedTabs.ts";
 
 export class PreviewManager extends Context.Service<
   PreviewManager,
@@ -56,7 +61,11 @@ export class PreviewManager extends Context.Service<
       input: PreviewNavigateInput,
     ) => Effect.Effect<PreviewSessionSnapshot, PreviewError>;
     readonly reportStatus: (
-      input: PreviewReportStatusInput & { readonly serverControlled?: boolean },
+      input: PreviewReportStatusInput & {
+        readonly serverControlled?: boolean;
+        /** The page's back and forward list, when it has settled. */
+        readonly history?: PreviewHistory | undefined;
+      },
     ) => Effect.Effect<void, PreviewError>;
     readonly requestReveal: (
       input: PreviewCloseInput & { readonly tabId: string; readonly force: boolean },
@@ -95,6 +104,7 @@ interface PreviewSessionState {
   readonly threadId: string;
   readonly tabId: string;
   readonly snapshot: PreviewSessionSnapshot;
+  readonly history?: PreviewHistory | undefined;
 }
 
 interface ManagerState {
@@ -103,8 +113,6 @@ interface ManagerState {
   /** Global monotonic revision establishing list/event ordering. */
   readonly revision: number;
 }
-
-const initialState: ManagerState = { sessions: new Map(), revision: 0 };
 
 type PreviewEventDraft = PreviewEvent extends infer Event
   ? Event extends { readonly revision: number }
@@ -152,12 +160,42 @@ const currentIsoTimestamp = DateTime.now.pipe(Effect.map(DateTime.formatIso));
 export const make = Effect.gen(function* PreviewManagerMake() {
   const crypto = yield* Crypto.Crypto;
   const serverEpoch = yield* crypto.randomUUIDv4.pipe(Effect.orDie);
-  const stateRef = yield* SynchronizedRef.make<ManagerState>(initialState);
+  const savedTabs = yield* SavedTabs.make;
+  const stateRef = yield* SynchronizedRef.make<ManagerState>({
+    sessions: new Map(
+      (yield* savedTabs.load).map(({ snapshot, history }) => [
+        compositeKey(snapshot.threadId, snapshot.tabId),
+        { threadId: snapshot.threadId, tabId: snapshot.tabId, snapshot, history },
+      ]),
+    ),
+    revision: 0,
+  });
   // Unbounded PubSub is fine here — events are tiny and we don't want to
   // block publishers if a subscriber is slow. WS clients backpressure on
   // their own queues downstream.
   const eventsPubSub = yield* PubSub.unbounded<PreviewEvent>();
   const events: Stream.Stream<PreviewEvent> = Stream.fromPubSub(eventsPubSub);
+
+  // Events publish before their change commits, so this waits for the lock.
+  const save = SynchronizedRef.modify(stateRef, (state) => [state, state]).pipe(
+    Effect.flatMap((state) => savedTabs.save([...state.sessions.values()])),
+  );
+  // The last change before a shutdown may still be waiting for the loop below.
+  yield* Effect.addFinalizer(() => save);
+  const unsaved = yield* Queue.sliding<void>(1);
+  yield* Stream.fromQueue(unsaved).pipe(
+    Stream.runForEach(() => save),
+    Effect.forkScoped,
+  );
+  const publish = (event: PreviewEvent) =>
+    PubSub.publish(eventsPubSub, event).pipe(
+      Effect.andThen(
+        // A page that is loading says so several times, and then how it ended.
+        "snapshot" in event && event.snapshot.navStatus._tag === "Loading"
+          ? Effect.void
+          : Queue.offer(unsaved, undefined),
+      ),
+    );
 
   /**
    * Atomic read-modify-write over the session for `(threadId, tabId)`. The
@@ -193,7 +231,7 @@ export const make = Effect.gen(function* PreviewManagerMake() {
           Effect.fn("PreviewManager.commitMutation")(function* ({ next, emit, result }) {
             const revision = emit ? state.revision + 1 : state.revision;
             if (emit) {
-              yield* PubSub.publish(eventsPubSub, {
+              yield* publish({
                 ...emit,
                 revision,
                 serverEpoch,
@@ -248,7 +286,7 @@ export const make = Effect.gen(function* PreviewManagerMake() {
             snapshot,
           });
           input.beforePublish?.(snapshot);
-          yield* PubSub.publish(eventsPubSub, {
+          yield* publish({
             type: "opened",
             threadId: input.threadId,
             tabId,
@@ -337,7 +375,7 @@ export const make = Effect.gen(function* PreviewManagerMake() {
                 snapshot,
               };
         return {
-          next: { ...session, snapshot },
+          next: { ...session, snapshot, history: input.history ?? session.history },
           emit,
           result: undefined as void,
         };
@@ -507,12 +545,10 @@ export const make = Effect.gen(function* PreviewManagerMake() {
         if (eventsToEmit.length === 0) {
           return Effect.succeed([undefined, state] as const);
         }
-        return Effect.as(
-          Effect.forEach(eventsToEmit, (event) => PubSub.publish(eventsPubSub, event), {
-            discard: true,
-          }),
-          [undefined, { sessions, revision }] as const,
-        );
+        return Effect.as(Effect.forEach(eventsToEmit, publish, { discard: true }), [
+          undefined,
+          { sessions, revision },
+        ] as const);
       });
     },
   );
@@ -522,7 +558,11 @@ export const make = Effect.gen(function* PreviewManagerMake() {
       return yield* SynchronizedRef.get(stateRef).pipe(
         Effect.map((state): PreviewListResult => ({
           sessions: sessionsForThread(state, input.threadId)
-            .map((s) => s.snapshot)
+            .map(({ snapshot, history }) =>
+              history !== undefined && history.entries.length > 1
+                ? { ...snapshot, history }
+                : snapshot,
+            )
             .toSorted((a, b) => a.updatedAt.localeCompare(b.updatedAt)),
           serverEpoch,
           revision: state.revision,

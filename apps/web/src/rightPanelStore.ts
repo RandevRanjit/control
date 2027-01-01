@@ -1001,6 +1001,13 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             const activeStillExists = surfaces.some(
               (surface) => surface.id === current.activeSurfaceId,
             );
+            // Runs on every page load; the same tabs must not redraw the chat.
+            if (
+              activeStillExists &&
+              surfaces.length === current.surfaces.length &&
+              surfaces.every((surface, index) => surface === current.surfaces[index])
+            )
+              return current;
             const fallbackBrowser = surfaces.find((surface) => surface.kind === "preview");
             return {
               ...current,

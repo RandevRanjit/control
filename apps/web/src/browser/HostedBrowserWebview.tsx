@@ -1,9 +1,11 @@
 "use client";
 
-import type {
-  DesktopPreviewColorScheme,
-  PreviewViewportSetting,
-  ScopedThreadRef,
+import {
+  type DesktopPreviewColorScheme,
+  PREVIEW_RESTORE_SRC,
+  type PreviewHistory,
+  type PreviewViewportSetting,
+  type ScopedThreadRef,
 } from "@control/contracts";
 import { useShallow } from "zustand/react/shallow";
 import {
@@ -54,6 +56,9 @@ declare global {
   }
 }
 
+const REGISTER_RETRIES = 20;
+const REGISTER_RETRY_MS = 50;
+
 const subscribeWindowVisibility = (onChange: () => void) => {
   document.addEventListener("visibilitychange", onChange);
   return () => document.removeEventListener("visibilitychange", onChange);
@@ -65,6 +70,8 @@ export function HostedBrowserWebview(props: {
   readonly tabId: string;
   readonly runtimeTabId: string;
   readonly initialUrl: string | null;
+  /** Where the tab had been before the app restarted or its window reloaded. */
+  readonly history?: PreviewHistory | undefined;
   readonly viewport: PreviewViewportSetting;
   readonly pictureInPicture: boolean;
   /**
@@ -91,6 +98,7 @@ export function HostedBrowserWebview(props: {
     tabId,
     runtimeTabId,
     initialUrl,
+    history,
     viewport,
     pictureInPicture,
     zoomFactor,
@@ -101,7 +109,10 @@ export function HostedBrowserWebview(props: {
   } = props;
   const clientSettingsHydrated = useClientSettingsHydrated();
   const config = usePreviewWebviewConfig(threadRef.environmentId, profileId);
-  const [initialSrc] = useState(() => initialUrl ?? "about:blank");
+  const [initialHistory] = useState(history);
+  const [initialSrc] = useState(() =>
+    initialHistory ? PREVIEW_RESTORE_SRC : (initialUrl ?? "about:blank"),
+  );
   const tabLeaseRef = useRef<AcquiredDesktopTab | null>(null);
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const webviewRef = useRef<ElectronWebview | null>(null);
@@ -136,13 +147,21 @@ export function HostedBrowserWebview(props: {
     const lease = acquireDesktopTab(
       runtimeTabId,
       serverDriven ? { threadId: threadRef.threadId, tabId } : undefined,
+      initialHistory,
     );
     tabLeaseRef.current = lease;
     return () => {
       if (tabLeaseRef.current === lease) tabLeaseRef.current = null;
       lease.release();
     };
-  }, [clientSettingsHydrated, runtimeTabId, serverDriven, tabId, threadRef.threadId]);
+  }, [
+    clientSettingsHydrated,
+    initialHistory,
+    runtimeTabId,
+    serverDriven,
+    tabId,
+    threadRef.threadId,
+  ]);
 
   // A server tab looks the way its environment published, once the desktop tab exists.
   useEffect(() => {
@@ -157,12 +176,6 @@ export function HostedBrowserWebview(props: {
   }, [runtimeTabId, serverZoomFactor]);
 
   const [webviewGeneration, setWebviewGeneration] = useState(0);
-  const [recoverySrc, setRecoverySrc] = useState(initialSrc);
-  const latestUrlRef = useRef(initialUrl);
-
-  useEffect(() => {
-    latestUrlRef.current = initialUrl;
-  }, [initialUrl]);
 
   const setWebviewRef = useCallback((node: HTMLElement | null) => {
     webviewRef.current = node as ElectronWebview | null;
@@ -174,7 +187,9 @@ export function HostedBrowserWebview(props: {
     if (!clientSettingsHydrated || !webview || !config || !bridge) return;
     let disposed = false;
     let recoveryTimeout: ReturnType<typeof setTimeout> | null = null;
-    const register = () => {
+    let registerRetry: ReturnType<typeof setTimeout> | undefined;
+    const register = (retries = REGISTER_RETRIES) => {
+      clearTimeout(registerRetry);
       const lease = tabLeaseRef.current;
       if (!lease) return;
       void (async () => {
@@ -189,10 +204,14 @@ export function HostedBrowserWebview(props: {
             await bridge.registerWebview(runtimeTabId, webContentsId);
           }
         } catch {
-          // did-attach/dom-ready will retry if the guest was not ready yet.
+          // Electron announces a guest just before its element can name it. One that waits for the
+          // tab's history loads nothing, so no dom-ready follows to try again on.
+          if (!disposed && retries > 0)
+            registerRetry = setTimeout(() => register(retries - 1), REGISTER_RETRY_MS);
         }
       })();
     };
+    const registerGuest = () => register();
     const recoverGuest = () => {
       if (disposed || recoveryTimeout !== null) return;
       const recovery = planWebviewCrashRecovery(crashRecoveryRef.current, Date.now());
@@ -200,10 +219,7 @@ export function HostedBrowserWebview(props: {
       crashRecoveryRef.current = recovery.state;
       recoveryTimeout = setTimeout(() => {
         recoveryTimeout = null;
-        if (!disposed) {
-          setRecoverySrc(latestUrlRef.current ?? initialSrc);
-          setWebviewGeneration((generation) => generation + 1);
-        }
+        if (!disposed) setWebviewGeneration((generation) => generation + 1);
       }, recovery.delayMs);
     };
     // A click inside the guest only reaches this document as a webview focus
@@ -214,20 +230,21 @@ export function HostedBrowserWebview(props: {
         new PointerEvent("pointerdown", { bubbles: true, pointerType: "mouse" }),
       );
     };
-    webview.addEventListener("did-attach", register);
-    webview.addEventListener("dom-ready", register);
+    webview.addEventListener("did-attach", registerGuest);
+    webview.addEventListener("dom-ready", registerGuest);
     webview.addEventListener("render-process-gone", recoverGuest);
     webview.addEventListener("focus", dismissHostPopups);
     register();
     return () => {
       disposed = true;
       if (recoveryTimeout !== null) clearTimeout(recoveryTimeout);
-      webview.removeEventListener("did-attach", register);
-      webview.removeEventListener("dom-ready", register);
+      clearTimeout(registerRetry);
+      webview.removeEventListener("did-attach", registerGuest);
+      webview.removeEventListener("dom-ready", registerGuest);
       webview.removeEventListener("render-process-gone", recoverGuest);
       webview.removeEventListener("focus", dismissHostPopups);
     };
-  }, [clientSettingsHydrated, config, initialSrc, runtimeTabId, webviewGeneration]);
+  }, [clientSettingsHydrated, config, runtimeTabId, webviewGeneration]);
 
   const active = presentation.visible && presentation.rect !== null;
   // While the owner can see this pane, its server counts the tab as watched (owner, 12 Oct).
@@ -374,7 +391,8 @@ export function HostedBrowserWebview(props: {
           // boolean, but react-dom drops boolean values for unrecognized attributes,
           // so the literal string has to be spread past the type.
           {...({ allowpopups: "true" } as unknown as { readonly allowpopups?: boolean })}
-          src={webviewGeneration === 0 ? initialSrc : recoverySrc}
+          // The desktop knows where a crashed page was, and how it got there.
+          src={webviewGeneration === 0 ? initialSrc : PREVIEW_RESTORE_SRC}
           partition={config.partition}
           webpreferences={config.webPreferences}
           {...(config.preloadUrl ? { preload: config.preloadUrl } : {})}

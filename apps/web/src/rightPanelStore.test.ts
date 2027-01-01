@@ -1311,6 +1311,19 @@ describe("rightPanelStore", () => {
     });
   });
 
+  it("leaves a thread's panel as it was when its browser tabs are the same", () => {
+    const store = useRightPanelStore.getState();
+    store.reconcileBrowserSurfaces(refA, ["tab-a", "tab-b"]);
+    const panel = () =>
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA);
+    const before = panel();
+    // Every page load asks for this, and a new object would redraw the chat.
+    store.reconcileBrowserSurfaces(refA, ["tab-a", "tab-b"]);
+    expect(panel()).toBe(before);
+    store.reconcileBrowserSurfaces(refA, ["tab-b"]);
+    expect(panel().surfaces.map((surface) => surface.id)).toEqual(["browser:tab-b"]);
+  });
+
   it("reconciles browser surfaces without deleting other surface kinds", () => {
     useRightPanelStore.getState().openTerminal(refA, "term-1");
     useRightPanelStore.getState().openBrowser(refA, "tab-a");

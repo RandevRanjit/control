@@ -24,6 +24,20 @@ A tab's icon glows when something is behind it: blue while the agent is using it
 there, green for a result you haven't opened yet, and red when a shell ended badly. Opening the tab
 clears it.
 
+## Browser pages
+
+Go back and forward with the arrows, `mod+[` and `mod+]` while the page or its address has the
+keyboard, a mouse's side buttons, or on a Mac a two-finger swipe. A swipe follows your trackpad's
+**Swipe between pages** setting, and a page that scrolls sideways keeps it until it reaches its edge.
+While a page loads, the reload button is **Stop**.
+
+Your pages are still there after CONTROL restarts, each with its back and forward history, and load
+when you open their chat. A page that crashes comes back the same way. Incognito pages and pages an
+agent opened are not kept, and deleting a chat forgets its pages. A page the server runs in its own
+browser, as it does while the desktop app is closed, comes back without its history.
+
+## Tabs
+
 With nothing open, the panel shows Git. A tab remembers what it last showed. When a tab holds more
 than one page, file or shell, they show as a row under the tabs; middle-click one or use its menu to
 close it. `mod+t` opens a new page, or a new shell while Terminal is on show. The command palette

@@ -6,6 +6,7 @@ import {
   ExternalLink,
   MousePointerClick,
   PictureInPicture2,
+  X,
 } from "lucide-react";
 import {
   type FormEvent,
@@ -34,6 +35,8 @@ interface Props {
   onBack: () => void;
   onForward: () => void;
   onRefresh: () => void;
+  /** Given while a page loads: the reload button becomes Stop. */
+  onStop?: (() => void) | undefined;
   onSubmit: (url: string) => void;
   /** When provided, renders an "Open in browser" affordance to the right. */
   onOpenInBrowser?: (() => void) | undefined;
@@ -78,6 +81,7 @@ export function PreviewChromeRow({
   onBack,
   onForward,
   onRefresh,
+  onStop,
   onSubmit,
   onOpenInBrowser,
   onCapture,
@@ -156,16 +160,23 @@ export function PreviewChromeRow({
                 <Button
                   variant="ghost"
                   size="icon-xs"
-                  onClick={refreshDisabled ? NOOP : onRefresh}
+                  onClick={(event) => {
+                    if (refreshDisabled) return;
+                    if (!onStop) onRefresh();
+                    // The button turns into Stop under a double-click on Refresh.
+                    else if (event.detail < 2) onStop();
+                  }}
                   disabled={refreshDisabled}
-                  aria-label={loading ? "Stop" : "Refresh"}
+                  aria-label={onStop ? "Stop" : "Refresh"}
                   type="button"
                 />
               }
             >
-              <RefreshIcon refreshing={loading} />
+              {/* Both stay in place: an icon added or removed on every page load restyles the app. */}
+              <X className={cn(!onStop && "hidden")} />
+              <RefreshIcon refreshing={loading && !onStop} className={cn(onStop && "hidden")} />
             </TooltipTrigger>
-            <TooltipPopup>{loading ? "Loading…" : "Refresh"}</TooltipPopup>
+            <TooltipPopup>{onStop ? "Stop" : loading ? "Loading…" : "Refresh"}</TooltipPopup>
           </Tooltip>
         </div>
 

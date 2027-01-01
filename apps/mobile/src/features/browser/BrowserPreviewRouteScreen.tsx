@@ -220,6 +220,7 @@ function BrowserAddressBar({
   readonly onCommand: PreviewStreamRef["command"];
 }) {
   const url = browserTabUrl(tab);
+  const loading = tab.navStatus._tag === "Loading";
   // Null while not editing, so agent navigation keeps the field current.
   const [draft, setDraft] = useState<string | null>(null);
   const submit = () => {
@@ -263,10 +264,10 @@ function BrowserAddressBar({
         className="h-10 min-w-0 flex-1 rounded-full border border-input-border bg-input px-4 font-sans text-sm text-foreground"
       />
       <ControlPill
-        icon="arrow.clockwise"
-        accessibilityLabel="Reload page"
+        icon={loading ? "xmark" : "arrow.clockwise"}
+        accessibilityLabel={loading ? "Stop loading" : "Reload page"}
         disabled={!ready}
-        onPress={() => onCommand({ type: "reload" })}
+        onPress={() => onCommand({ type: loading ? "stop" : "reload" })}
       />
       <BrowserTabMenu environmentId={environmentId} tab={tab} disabled={!streaming} />
     </View>

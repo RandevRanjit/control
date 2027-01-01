@@ -539,6 +539,13 @@ const make = Effect.gen(function* () {
               navStatus,
               canGoBack: index > 0,
               canGoForward: index < count - 1,
+              history:
+                history === null || navStatus._tag === "Loading"
+                  ? undefined
+                  : {
+                      entries: history.entries.map(({ url, title }) => ({ url, title })),
+                      index,
+                    },
             })
             .pipe(Effect.ignore),
         );
@@ -668,6 +675,7 @@ const make = Effect.gen(function* () {
   /** Whether the preview session for a tab still exists. */
   const sessionOpen = (tab: ServerTab) => !closedSessions.has(tabKey(tab.threadId, tab.tabId));
 
+  let stopping = false;
   const dropTab = (tab: ServerTab, closeSession: boolean) => {
     const key = tabKey(tab.threadId, tab.tabId);
     if (tabs.get(key) !== tab) return;
@@ -684,7 +692,8 @@ const make = Effect.gen(function* () {
     void tab.recording?.encoder.close().catch(constVoid);
     void NodeFSP.rm(downloadDir(tab), { recursive: true, force: true }).catch(constVoid);
     reportLiveTabs();
-    if (closeSession) {
+    // Shutting down closes every page, which is not the owner closing the tab.
+    if (closeSession && !stopping) {
       runFork(manager.close({ threadId: tab.threadId, tabId: tab.tabId }).pipe(Effect.ignore));
     }
   };
@@ -2036,6 +2045,12 @@ const make = Effect.gen(function* () {
         }
         tab.control.trackUntilHandoff(tab.page.reload(VIEWER_NAVIGATION_OPTIONS));
         return;
+      case "stop":
+        await session.send("Page.stopLoading");
+        // A page stopped halfway fires no load event, so nothing else ends its loading state.
+        tab.loading = false;
+        await reportLoaded(tab);
+        return;
       case "probe": {
         const x = num(message.x);
         const y = num(message.y);
@@ -2341,6 +2356,7 @@ const make = Effect.gen(function* () {
   );
   yield* Effect.addFinalizer(() =>
     Effect.promise(async () => {
+      stopping = true;
       await contexts.close();
     }),
   );

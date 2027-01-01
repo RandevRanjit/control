@@ -1125,6 +1125,19 @@ describe("resolveShortcutCommand", () => {
     );
   });
 
+  it("steps the page's history instead while the browser has the keyboard", () => {
+    const command = (context: { previewFocus: boolean; previewOpen: boolean }, key: string) =>
+      resolveShortcutCommand(event({ key, metaKey: true }), DEFAULT_RESOLVED_KEYBINDINGS, {
+        platform: "MacIntel",
+        context,
+      });
+    const browser = { previewFocus: true, previewOpen: true };
+    assert.strictEqual(command(browser, "["), "preview.back");
+    assert.strictEqual(command(browser, "]"), "preview.forward");
+    // The panel has the keyboard, but it shows something other than a page.
+    assert.strictEqual(command({ ...browser, previewOpen: false }, "["), "navigation.back");
+  });
+
   it("matches bracket shortcuts using the physical key code", () => {
     assert.strictEqual(
       resolveShortcutCommand(

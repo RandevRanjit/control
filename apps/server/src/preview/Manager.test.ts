@@ -1,11 +1,14 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
-import { type PreviewEvent, ThreadId } from "@control/contracts";
+import { INCOGNITO_BROWSER_PROFILE_ID, type PreviewEvent, ThreadId } from "@control/contracts";
 import { PreviewUrlNormalizationError } from "@control/shared/preview";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
+import * as Queue from "effect/Queue";
+import * as References from "effect/References";
 import { expect } from "vite-plus/test";
 
 import * as ServerConfig from "../config.ts";
@@ -536,3 +539,137 @@ it.layer(layer)("PreviewManager", (it) => {
     }),
   );
 });
+
+/** Each `run` is one server process over the same state directory. */
+const serverRuns = <A, E>(use: Effect.Effect<A, E, PreviewManager.PreviewManager>) =>
+  use.pipe(Effect.provide(PreviewManager.layer));
+const stateDirectory = Layer.mergeAll(
+  ServerConfig.layerTest(process.cwd(), { prefix: "control-preview-saved-" }),
+  NodeCrypto.layer,
+).pipe(Layer.provideMerge(NodeServices.layer));
+const reportLoaded = (
+  tab: { readonly threadId: string; readonly tabId: string },
+  urls: ReadonlyArray<string>,
+  index: number,
+) =>
+  PreviewManager.PreviewManager.pipe(
+    Effect.flatMap((manager) =>
+      manager.reportStatus({
+        threadId: ThreadId.make(tab.threadId),
+        tabId: tab.tabId,
+        serverControlled: true,
+        navStatus: { _tag: "Success", url: urls[index]!, title: "Page" },
+        canGoBack: index > 0,
+        canGoForward: index < urls.length - 1,
+        history: { entries: urls.map((url) => ({ url, title: "Page" })), index },
+      }),
+    ),
+  );
+
+it.effect("the owner's tabs come back after a restart, with their history", () =>
+  Effect.gen(function* () {
+    const threadId = freshThreadId();
+    const urls = ["https://a.test/", "https://a.test/two", "https://a.test/three"];
+    const opened = yield* serverRuns(
+      Effect.gen(function* () {
+        const manager = yield* PreviewManager.PreviewManager;
+        const tab = yield* manager.open({ threadId, url: urls[0], runtime: "server" });
+        yield* reportLoaded(tab, urls, 1);
+        yield* manager.adjust({ threadId, tabId: tab.tabId, zoomFactor: 1.25 });
+        yield* manager.markHeadless({ threadId, tabId: tab.tabId });
+        return tab;
+      }),
+    );
+    const { sessions } = yield* serverRuns(
+      Effect.flatMap(PreviewManager.PreviewManager, (manager) => manager.list({ threadId })),
+    );
+    expect(sessions).toHaveLength(1);
+    expect(sessions[0]).toMatchObject({
+      // The panel remembers its tabs by id.
+      tabId: opened.tabId,
+      navStatus: { _tag: "Loading", url: "https://a.test/two" },
+      canGoBack: true,
+      canGoForward: true,
+      zoomFactor: 1.25,
+      history: { index: 1, entries: urls.map((url) => ({ url, title: "Page" })) },
+    });
+    // The new process has yet to find out who renders it.
+    expect(sessions[0]?.headless).toBeUndefined();
+  }).pipe(Effect.provide(stateDirectory)),
+);
+
+it.effect("saves a tab while it runs, for a server that gets killed", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const writes = yield* Queue.unbounded<string>();
+    const watched = FileSystem.FileSystem.of({
+      ...fs,
+      rename: (from, to) =>
+        fs.readFileString(from).pipe(
+          Effect.tap(() => fs.rename(from, to)),
+          Effect.flatMap((contents) => Queue.offer(writes, contents)),
+        ),
+    });
+    yield* serverRuns(
+      Effect.gen(function* () {
+        const manager = yield* PreviewManager.PreviewManager;
+        yield* manager.open({
+          threadId: freshThreadId(),
+          url: "https://a.test/",
+          runtime: "server",
+        });
+        const tab = yield* manager.open({
+          threadId: freshThreadId(),
+          url: "https://b.test/",
+          runtime: "server",
+        });
+        yield* reportLoaded(tab, ["https://b.test/"], 0);
+        expect(yield* Queue.take(writes)).toContain('"_tag":"Success","url":"https://b.test/"');
+      }),
+    ).pipe(
+      Effect.provideService(FileSystem.FileSystem, watched),
+      // Fibers take turns every few steps, so a save that doesn't wait for the change would miss it.
+      Effect.provideService(References.MaxOpsBeforeYield, 3),
+    );
+  }).pipe(Effect.provide(stateDirectory)),
+);
+
+it.effect("closed, blank, Incognito and agents' tabs don't come back", () =>
+  Effect.gen(function* () {
+    const threadId = freshThreadId();
+    const url = "https://a.test/";
+    yield* serverRuns(
+      Effect.gen(function* () {
+        const manager = yield* PreviewManager.PreviewManager;
+        const closed = yield* manager.open({ threadId, url, runtime: "server" });
+        yield* manager.open({ threadId, runtime: "server" });
+        yield* manager.open({
+          threadId,
+          url,
+          runtime: "server",
+          profileId: INCOGNITO_BROWSER_PROFILE_ID,
+        });
+        yield* manager.open({ threadId, url, runtime: "server", automationOwner: "agent" });
+        yield* manager.close({ threadId, tabId: closed.tabId });
+      }),
+    );
+    const { sessions } = yield* serverRuns(
+      Effect.flatMap(PreviewManager.PreviewManager, (manager) => manager.list({ threadId })),
+    );
+    expect(sessions).toEqual([]);
+  }).pipe(Effect.provide(stateDirectory)),
+);
+
+it.effect("starts with no tabs when the saved ones can't be read", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const { stateDir } = yield* ServerConfig.ServerConfig;
+    yield* fs.makeDirectory(stateDir, { recursive: true });
+    yield* fs.writeFileString(`${stateDir}/browser-tabs.json`, '[{"snapshot":');
+    const threadId = freshThreadId();
+    const { sessions } = yield* serverRuns(
+      Effect.flatMap(PreviewManager.PreviewManager, (manager) => manager.list({ threadId })),
+    );
+    expect(sessions).toEqual([]);
+  }).pipe(Effect.provide(stateDirectory)),
+);

@@ -30,6 +30,16 @@ import { useThreadSelectionStore } from "../threadSelectionStore";
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 
+const PREVIEW_ACTIONS = {
+  "preview.back": "back",
+  "preview.forward": "forward",
+  "preview.refresh": "refresh",
+  "preview.focusUrl": "focus-url",
+  "preview.zoomIn": "zoom-in",
+  "preview.zoomOut": "zoom-out",
+  "preview.resetZoom": "reset-zoom",
+} as const;
+
 function ChatRouteGlobalShortcuts() {
   const clearSelection = useThreadSelectionStore((state) => state.clearSelection);
   const selectedThreadKeysSize = useThreadSelectionStore((state) => state.selectedThreadKeys.size);
@@ -171,6 +181,8 @@ function ChatRouteGlobalShortcuts() {
       // currently-focused tenant. The `when: previewFocus` rule already
       // gates this, but defend against the keybinding being misconfigured.
       if (
+        command === "preview.back" ||
+        command === "preview.forward" ||
         command === "preview.refresh" ||
         command === "preview.focusUrl" ||
         command === "preview.zoomIn" ||
@@ -180,17 +192,7 @@ function ChatRouteGlobalShortcuts() {
         event.preventDefault();
         event.stopPropagation();
         if (!canOperatePreview) return;
-        const action =
-          command === "preview.refresh"
-            ? "refresh"
-            : command === "preview.focusUrl"
-              ? "focus-url"
-              : command === "preview.zoomIn"
-                ? "zoom-in"
-                : command === "preview.zoomOut"
-                  ? "zoom-out"
-                  : "reset-zoom";
-        dispatchPreviewAction(action);
+        dispatchPreviewAction(PREVIEW_ACTIONS[command]);
       }
     };
 

@@ -112,6 +112,7 @@ export function ElectronBrowserHost() {
             tabId={snapshot.tabId}
             runtimeTabId={runtimeTabId}
             initialUrl={url}
+            history={snapshot.history}
             viewport={snapshot.viewport ?? FILL_PREVIEW_VIEWPORT}
             pictureInPicture={pictureInPicture}
             profileId={snapshot.profileId}

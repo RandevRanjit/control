@@ -153,7 +153,9 @@ seconds after the latest action. The default shortcut skips text fields and
 terminals so native undo keeps working there.
 
 `navigation.back` (`mod+[` by default) and `navigation.forward` (`mod+]`) move
-through the pages you have visited, like a browser's back and forward buttons.
+through the pages you have visited, like a browser's back and forward buttons. While the
+[browser](./right-panel.md#browser-pages) has the keyboard, the same keys are `preview.back` and
+`preview.forward`, which move through that page's own history.
 
 `chat.new` may ask you to choose a project when there is more than one.
 `chat.newLocal` skips that chooser. Both use your

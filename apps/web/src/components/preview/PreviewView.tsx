@@ -295,6 +295,11 @@ export function PreviewView({
     else if (previewBridge && runtimeTabId) void previewBridge.refresh(runtimeTabId);
   }, [isServerTab, runtimeTabId]);
 
+  const handleStop = useCallback(() => {
+    if (isServerTab) serverSurfaceRef.current?.stop();
+    else if (previewBridge && runtimeTabId) void previewBridge.stop?.(runtimeTabId);
+  }, [isServerTab, runtimeTabId]);
+
   /** Appearance and zoom of a server tab, through the server for every client. */
   const adjustServerTab = useCallback(
     async (change: Omit<PreviewAdjustInput, "threadId" | "tabId">) => {
@@ -870,6 +875,12 @@ export function PreviewView({
     if (!visible) return;
     return subscribePreviewAction((action) => {
       switch (action) {
+        case "back":
+          handleBack();
+          return;
+        case "forward":
+          handleForward();
+          return;
         case "refresh":
           handleRefresh();
           return;
@@ -889,7 +900,15 @@ export function PreviewView({
           return;
       }
     });
-  }, [handleRefresh, handleResetZoom, handleZoomIn, handleZoomOut, visible]);
+  }, [
+    handleBack,
+    handleForward,
+    handleRefresh,
+    handleResetZoom,
+    handleZoomIn,
+    handleZoomOut,
+    visible,
+  ]);
 
   return (
     <div
@@ -907,6 +926,8 @@ export function PreviewView({
         onBack={handleBack}
         onForward={handleForward}
         onRefresh={handleRefresh}
+        // Waiting for a stream's first picture also spins, and that is nothing to stop.
+        onStop={loading ? handleStop : undefined}
         onSubmit={(next) => void handleSubmitUrl(next)}
         onOpenInBrowser={tabId ? handleOpenInBrowser : undefined}
         // Capture, annotation, and the more menu drive the desktop webview, so

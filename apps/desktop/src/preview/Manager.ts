@@ -24,6 +24,7 @@ import type {
   DesktopPreviewScreenshotArtifact,
   DesktopPreviewTabDefaults,
   PreviewForwardedShortcut,
+  PreviewHistory,
 } from "@control/contracts";
 import { HostProcessPlatform } from "@control/shared/hostProcess";
 import { matchesKeybindingShortcut } from "@control/shared/keybindings";
@@ -35,6 +36,7 @@ import {
   clipboard,
   nativeImage,
   shell,
+  systemPreferences,
   webContents,
 } from "electron";
 import * as Cause from "effect/Cause";
@@ -72,13 +74,17 @@ import {
   ELEMENT_PICKED_CHANNEL,
   HUMAN_INPUT_CHANNEL,
   MOUSE_NAVIGATE_CHANNEL,
+  SWIPE_AVAILABLE_CHANNEL,
+  SWIPE_NAVIGATE_CHANNEL,
   RECORDING_CURSOR_CHANNEL,
   RECORDING_INPUT_CHANNEL,
   RECORDING_CONTROLLER_CHANNEL,
   RECORDING_POINTER_CHANNEL,
   START_PICK_CHANNEL,
 } from "./GuestProtocol.ts";
+import { scrolledRemotely } from "./GuestInput.ts";
 import { isPreviewAnnotationPayload } from "./PickedElementPayload.ts";
+import { SWIPE_GAP_MS } from "./SwipeNavigation.ts";
 import { captureFavicon, safeHttpOrigin, selectFaviconCandidates } from "./FaviconCapture.ts";
 import { DEFAULT_RECORDING_INPUT_OPTIONS, type RecordingInputOptions } from "./RecordingInput.ts";
 
@@ -608,6 +614,8 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
   let forwardedShortcuts: ReadonlyArray<PreviewForwardedShortcut> = [];
   const annotationThemeRef = yield* Ref.make(DEFAULT_ANNOTATION_THEME);
   const annotationSendEnabled = new Map<string, boolean>();
+  /** Where each tab has been, as last seen, for the page that replaces a crashed or closed one. */
+  const histories = new Map<string, PreviewHistory>();
   const mainWindowRef = yield* Ref.make<Option.Option<BrowserWindow>>(Option.none());
   const tabsRef = yield* SynchronizedRef.make<ReadonlyMap<string, PreviewTabState>>(new Map());
   const attachedRef = yield* Ref.make<ReadonlyMap<number, ManagedListeners>>(new Map());
@@ -908,6 +916,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
         navStatus: toContractNavStatus(state.navStatus),
         canGoBack: state.canGoBack,
         canGoForward: state.canGoForward,
+        ...(state.navStatus.kind === "Loading" ? {} : { history: histories.get(tabId) }),
       });
     }
     const listeners = yield* Ref.get(listenersRef);
@@ -1309,6 +1318,24 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     }
   };
 
+  const rememberHistory = (tabId: string, { navigationHistory }: Electron.WebContents) => {
+    const active = navigationHistory.getActiveIndex();
+    const entries = navigationHistory
+      .getAllEntries()
+      .map(({ url, title }, index) => ({ url, title: title.slice(0, 512), index }))
+      // A page can put a whole document in its address.
+      .filter(({ url, index }) => index === active || url.length <= 2048);
+    const index = entries.findIndex((entry) => entry.index === active);
+    if (index < 0) return;
+    histories.set(tabId, { entries: entries.map(({ url, title }) => ({ url, title })), index });
+  };
+
+  const stepHistory = ({ navigationHistory }: Electron.WebContents, direction: string) => {
+    if (direction === "back") {
+      if (navigationHistory.canGoBack()) navigationHistory.goBack();
+    } else if (navigationHistory.canGoForward()) navigationHistory.goForward();
+  };
+
   const attachListeners = Effect.fn("PreviewManager.attachListeners")(function* (
     tabId: string,
     wc: Electron.WebContents,
@@ -1375,7 +1402,9 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
           }),
         ] as const;
       });
-      if (Option.isSome(next)) yield* emitIfCurrent(tabId, next.value);
+      if (Option.isNone(next)) return;
+      if (next.value.navStatus.kind !== "Loading") rememberHistory(tabId, wc);
+      yield* emitIfCurrent(tabId, next.value);
     });
     const sync = () => runFork(syncState(true));
     const syncNavigation = () => runFork(syncState(false, true));
@@ -1568,14 +1597,39 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
           : undefined;
       if (direction !== "back" && direction !== "forward") return;
       runFork(
-        attempt({ operation: "mouseNavigate", tabId, webContentsId: wc.id }, () => {
-          if (direction === "back") {
-            if (wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack();
-          } else if (wc.navigationHistory.canGoForward()) {
-            wc.navigationHistory.goForward();
-          }
-        }).pipe(Effect.ignore),
+        attempt({ operation: "mouseNavigate", tabId, webContentsId: wc.id }, () =>
+          stepHistory(wc, direction),
+        ).pipe(Effect.ignore),
       );
+    };
+    // The fingers' glide outlives the page they left, and must not turn the next one too.
+    let glidingSince: number | null = null;
+    const watchGlide = (_event: unknown, input: Electron.InputEvent): void => {
+      if (input.type !== "mouseWheel" || glidingSince === null) return;
+      const now = performance.now();
+      if (now - glidingSince > SWIPE_GAP_MS) endGlide();
+      else glidingSince = now;
+    };
+    const endGlide = () => {
+      glidingSince = null;
+      wc.off("input-event", watchGlide);
+    };
+    const swipeAvailable = () => {
+      const swipes =
+        hostPlatform === "darwin" &&
+        glidingSince === null &&
+        !scrolledRemotely(wc) &&
+        systemPreferences.isSwipeTrackingFromScrollEventsEnabled();
+      return {
+        back: swipes && wc.navigationHistory.canGoBack(),
+        forward: swipes && wc.navigationHistory.canGoForward(),
+      };
+    };
+    const swipeNavigate = (event: unknown, payload?: unknown): void => {
+      if (glidingSince !== null) return;
+      glidingSince = performance.now();
+      wc.on("input-event", watchGlide);
+      mouseNavigate(event, payload);
     };
     const syncMenuShortcuts = (contents: Electron.WebContents, input: Electron.Input): void => {
       if (input.type !== "keyDown") return;
@@ -1627,7 +1681,10 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
         );
       if (forwarded && host) {
         event.preventDefault();
-        if (!input.isAutoRepeat) host.send(MENU_ACTION_CHANNEL, forwarded.command);
+        if (input.isAutoRepeat) return;
+        if (forwarded.command === "preview.back") stepHistory(wc, "back");
+        else if (forwarded.command === "preview.forward") stepHistory(wc, "forward");
+        else host.send(MENU_ACTION_CHANNEL, forwarded.command);
         return;
       }
       if (isPreviewRefreshShortcut(input)) {
@@ -1659,6 +1716,9 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
         wc.ipc.off(HUMAN_INPUT_CHANNEL, humanInput);
         wc.ipc.off(RECORDING_INPUT_CHANNEL, recordingInput);
         wc.ipc.off(MOUSE_NAVIGATE_CHANNEL, mouseNavigate);
+        wc.ipc.off(SWIPE_NAVIGATE_CHANNEL, swipeNavigate);
+        wc.ipc.removeHandler(SWIPE_AVAILABLE_CHANNEL);
+        endGlide();
       }).pipe(Effect.ignore),
     );
     const install = Effect.fn("PreviewManager.installWebContentsListeners")(function* () {
@@ -1679,6 +1739,8 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
         wc.ipc.on(HUMAN_INPUT_CHANNEL, humanInput);
         wc.ipc.on(RECORDING_INPUT_CHANNEL, recordingInput);
         wc.ipc.on(MOUSE_NAVIGATE_CHANNEL, mouseNavigate);
+        wc.ipc.on(SWIPE_NAVIGATE_CHANNEL, swipeNavigate);
+        wc.ipc.handle(SWIPE_AVAILABLE_CHANNEL, swipeAvailable);
         wc.setWindowOpenHandler((details) => {
           if (previewWindowOpenAction(details) === "popup") {
             return { action: "allow", overrideBrowserWindowOptions: POPUP_WINDOW_OPTIONS };
@@ -1773,6 +1835,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     );
     if (result.created) {
       tabLifecycleGenerations.set(tabId, (tabLifecycleGenerations.get(tabId) ?? 0) + 1);
+      if (defaults?.history) histories.set(tabId, defaults.history);
     }
     yield* emit(tabId, result.state);
     return result.state;
@@ -1789,6 +1852,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     if (!(yield* SynchronizedRef.get(tabsRef)).has(tabId)) return;
     clearPendingRecording(tabId);
     annotationSendEnabled.delete(tabId);
+    histories.delete(tabId);
     yield* Effect.all(
       [
         cancelPickElement(tabId),
@@ -2007,6 +2071,22 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
       wc.send(ANNOTATION_SEND_ENABLED_CHANNEL, annotationSendEnabled.get(tabId) === true);
     });
     const latestNavStatus = (yield* SynchronizedRef.get(tabsRef)).get(tabId)?.navStatus;
+    // A page attached with PREVIEW_RESTORE_SRC has loaded nothing, and waits for this.
+    if (wc.getURL() === "" && !wc.isLoading()) {
+      const history = histories.get(tabId);
+      const lastUrl =
+        latestNavStatus && latestNavStatus.kind !== "Idle" ? latestNavStatus.url : "about:blank";
+      runFork(
+        attemptPromise({ operation: "registerWebview.restore", tabId, webContentsId }, () =>
+          history
+            ? wc.navigationHistory.restore({
+                entries: [...history.entries],
+                index: history.index,
+              })
+            : wc.loadURL(lastUrl),
+        ).pipe(Effect.ignore),
+      );
+    }
     if (
       pendingUrl &&
       latestNavStatus?.kind === "Loading" &&
@@ -2167,14 +2247,11 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
   });
 
   const goBack = (tabId: string) =>
-    withWebContents("goBack", tabId, (wc) => {
-      if (wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack();
-    });
+    withWebContents("goBack", tabId, (wc) => stepHistory(wc, "back"));
   const goForward = (tabId: string) =>
-    withWebContents("goForward", tabId, (wc) => {
-      if (wc.navigationHistory.canGoForward()) wc.navigationHistory.goForward();
-    });
+    withWebContents("goForward", tabId, (wc) => stepHistory(wc, "forward"));
   const refresh = (tabId: string) => withWebContents("refresh", tabId, (wc) => wc.reload());
+  const stop = (tabId: string) => withWebContents("stop", tabId, (wc) => wc.stop());
   const hardReload = (tabId: string) =>
     withWebContents("hardReload", tabId, (wc) => wc.reloadIgnoringCache());
 
@@ -3483,6 +3560,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     prepareWebview,
     reapplyZoom,
     refresh,
+    stop,
     registerWebview,
     resetZoom: (tabId: string) => applyZoom(tabId, () => DEFAULT_ZOOM_FACTOR),
     setZoomFactor: (tabId: string, zoomFactor: number) =>
@@ -3682,6 +3760,7 @@ export class PreviewManager extends Context.Service<
     readonly goBack: (tabId: string) => Effect.Effect<void, PreviewManagerError>;
     readonly goForward: (tabId: string) => Effect.Effect<void, PreviewManagerError>;
     readonly refresh: (tabId: string) => Effect.Effect<void, PreviewManagerError>;
+    readonly stop: (tabId: string) => Effect.Effect<void, PreviewManagerError>;
     readonly zoomIn: (tabId: string) => Effect.Effect<void, PreviewManagerError>;
     readonly zoomOut: (tabId: string) => Effect.Effect<void, PreviewManagerError>;
     readonly resetZoom: (tabId: string) => Effect.Effect<void, PreviewManagerError>;
@@ -3801,6 +3880,7 @@ export const make = Effect.gen(function* PreviewManagerMake() {
     goBack: operations.goBack,
     goForward: operations.goForward,
     refresh: operations.refresh,
+    stop: operations.stop,
     zoomIn: operations.zoomIn,
     zoomOut: operations.zoomOut,
     resetZoom: operations.resetZoom,

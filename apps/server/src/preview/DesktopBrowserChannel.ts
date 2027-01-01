@@ -13,6 +13,7 @@ import {
   DesktopBrowserCommand,
   DesktopBrowserEvent,
   type DesktopBrowserCommand as DesktopBrowserCommandType,
+  type PreviewHistory,
   type PreviewNavStatus,
 } from "@control/contracts";
 import * as Context from "effect/Context";
@@ -51,6 +52,7 @@ export interface DesktopTabStatus {
   readonly navStatus: PreviewNavStatus;
   readonly canGoBack: boolean;
   readonly canGoForward: boolean;
+  readonly history?: PreviewHistory | undefined;
 }
 
 export interface SavedLogin {
@@ -182,8 +184,8 @@ const make = Effect.gen(function* () {
           else shownTabs.delete(id);
           return PubSub.publish(shownChanges, key);
         case "status": {
-          const { navStatus, canGoBack, canGoForward } = event;
-          return PubSub.publish(statuses, { key, navStatus, canGoBack, canGoForward });
+          const { navStatus, canGoBack, canGoForward, history } = event;
+          return PubSub.publish(statuses, { key, navStatus, canGoBack, canGoForward, history });
         }
       }
     }),

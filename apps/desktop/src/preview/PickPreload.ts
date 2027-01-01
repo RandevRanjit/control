@@ -33,7 +33,10 @@ import {
   RECORDING_INPUT_CHANNEL,
   RECORDING_CONTROLLER_CHANNEL,
   START_PICK_CHANNEL,
+  SWIPE_AVAILABLE_CHANNEL,
+  SWIPE_NAVIGATE_CHANNEL,
 } from "./GuestProtocol.ts";
+import { createSwipeArrow, createSwipeNavigation, pageTakesSwipe } from "./SwipeNavigation.ts";
 const OVERLAY_ATTRIBUTE = "data-control-annotation-ui";
 const INPUT_LAYER_ATTRIBUTE = "data-control-annotation-input";
 const Z_INDEX_OVERLAY = 2147483646;
@@ -222,6 +225,17 @@ const requestNavigationForButton = (event: MouseEvent): void => {
 window.addEventListener("mousedown", suppressNavigationButton, true);
 window.addEventListener("mouseup", requestNavigationForButton, true);
 window.addEventListener("auxclick", suppressNavigationButton, true);
+
+window.addEventListener(
+  "wheel",
+  createSwipeNavigation({
+    available: () => ipcRenderer.invoke(SWIPE_AVAILABLE_CHANNEL),
+    navigate: (direction) => ipcRenderer.send(SWIPE_NAVIGATE_CHANNEL, { direction }),
+    pageTakes: (event, direction) => activeSession !== null || pageTakesSwipe(event, direction),
+    ...createSwipeArrow(),
+  }).wheel,
+  { passive: true },
+);
 
 const nextId = createAnnotationIdSource();
 

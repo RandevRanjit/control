@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import { TrimmedNonEmptyString } from "./baseSchemas.ts";
-import { PreviewNavStatus } from "./preview.ts";
+import { PreviewHistory, PreviewNavStatus } from "./preview.ts";
 
 /**
  * The desktop app renders browser tabs for the server it launched, and the
@@ -33,6 +33,8 @@ export const DesktopBrowserEvent = Schema.Union([
     navStatus: PreviewNavStatus,
     canGoBack: Schema.Boolean,
     canGoForward: Schema.Boolean,
+    /** Sent once a page has settled, for the server to save. */
+    history: Schema.optional(PreviewHistory),
   }),
   /** One CDP message from the tab's relay. */
   Schema.Struct({ type: Schema.Literal("cdp"), ...TabKey, message: Schema.String }),

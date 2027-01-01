@@ -13,6 +13,7 @@ import {
   DesktopBrowserCommand,
   DesktopBrowserEvent,
   type DesktopBrowserEvent as DesktopBrowserEventType,
+  type PreviewHistory,
   type PreviewNavStatus,
 } from "@control/contracts";
 import * as Context from "effect/Context";
@@ -51,6 +52,7 @@ export interface DesktopBrowserTabStatus {
   readonly navStatus: PreviewNavStatus;
   readonly canGoBack: boolean;
   readonly canGoForward: boolean;
+  readonly history?: PreviewHistory | undefined;
 }
 
 const keyOf = ({ threadId, tabId }: DesktopBrowserTabKey) => `${threadId}\u0000${tabId}`;

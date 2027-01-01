@@ -76,9 +76,10 @@ export const createTab = DesktopIpc.makeIpcMethod({
     zoomFactor,
     colorScheme,
     serverTab,
+    history,
   }) {
     const manager = yield* PreviewManager.PreviewManager;
-    yield* manager.createTab(tabId, { zoomFactor, colorScheme, serverTab });
+    yield* manager.createTab(tabId, { zoomFactor, colorScheme, serverTab, history });
   }),
 });
 
@@ -144,6 +145,11 @@ export const refresh = tabMethod(
   IpcChannels.PREVIEW_REFRESH_CHANNEL,
   "desktop.ipc.preview.refresh",
   (manager, tabId) => manager.refresh(tabId),
+);
+export const stop = tabMethod(
+  IpcChannels.PREVIEW_STOP_CHANNEL,
+  "desktop.ipc.preview.stop",
+  (manager, tabId) => manager.stop(tabId),
 );
 export const zoomIn = tabMethod(
   IpcChannels.PREVIEW_ZOOM_IN_CHANNEL,
@@ -450,6 +456,7 @@ export const methods = [
   goBack,
   goForward,
   refresh,
+  stop,
   zoomIn,
   zoomOut,
   resetZoom,

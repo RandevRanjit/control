@@ -313,13 +313,18 @@ describe("root reopen shortcut", () => {
       .getState()
       .remember({ kind: "panel-tab", threadRef: ref, surface: { kind: "diff", id: "diff" } });
     await render();
+    const pageShortcuts = [
+      expect.objectContaining({ command: "preview.back" }),
+      expect.objectContaining({ command: "preview.forward" }),
+    ];
     expect(state.setShortcuts).toHaveBeenLastCalledWith([
+      ...pageShortcuts,
       expect.objectContaining({ command: "view.reopenClosed" }),
     ]);
     await act(() => {
       menuAction?.("view.reopenClosed");
     });
     expect(useClosedViewStore.getState().entries).toEqual([]);
-    expect(state.setShortcuts).toHaveBeenLastCalledWith([]);
+    expect(state.setShortcuts).toHaveBeenLastCalledWith(pageShortcuts);
   });
 });

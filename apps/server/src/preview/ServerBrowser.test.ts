@@ -966,6 +966,66 @@ it.live("a page download is saved, offered to the controller, and listed for the
   ).pipe(Effect.provide(layer)),
 );
 
+it.live("a viewer's Stop ends the page's loading, though a stopped page fires no load event", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { browser, tabId } = yield* ready;
+      const manager = yield* Manager.PreviewManager;
+      const page = contexts[0]!.page;
+      yield* Effect.promise(() => page.goto("https://example.test/slow"));
+      const viewer = yield* browser.attachViewer(viewerInput(tabId, true));
+      yield* viewer.input({ type: "takeControl" });
+      const status = manager
+        .list({ threadId: scope.thread.threadId })
+        .pipe(
+          Effect.map(
+            ({ sessions }) => sessions.find((session) => session.tabId === tabId)?.navStatus._tag,
+          ),
+        );
+      page.emit("request", {
+        url: () => "https://example.test/slow",
+        method: () => "GET",
+        isNavigationRequest: () => true,
+        frame: () => page.mainFrame(),
+      });
+      while ((yield* status) !== "Loading") yield* Effect.yieldNow;
+      yield* viewer.input({ type: "stop" });
+      expect(contexts[0]!.sessions.at(-1)!.send).toHaveBeenCalledWith("Page.stopLoading");
+      while ((yield* status) !== "Success") yield* Effect.yieldNow;
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+it.live("shutting down leaves the owner's tabs open for the next start", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const manager = yield* Manager.PreviewManager;
+      const { tabId } = yield* ServerBrowser.ServerBrowser.pipe(
+        Effect.andThen(Effect.yieldNow),
+        Effect.andThen(
+          manager.open({
+            threadId: scope.thread.threadId,
+            runtime: "server",
+            url: "http://localhost:5173/",
+          }),
+        ),
+        Effect.tap(() =>
+          Effect.gen(function* () {
+            while (contexts.length === 0 || contexts[0]!.sessions.length === 0)
+              yield* Effect.yieldNow;
+            yield* Effect.promise(() => new Promise<void>((resolve) => setImmediate(resolve)));
+          }),
+        ),
+        Effect.provide(ServerBrowser.layer),
+      );
+      expect(contexts[0]!.page.isClosed()).toBe(true);
+      yield* Effect.promise(() => new Promise<void>((resolve) => setImmediate(resolve)));
+      const { sessions } = yield* manager.list({ threadId: scope.thread.threadId });
+      expect(sessions.map((session) => session.tabId)).toEqual([tabId]);
+    }),
+  ).pipe(Effect.provide(dependencies)),
+);
+
 it.live(
   "a link that downloads leaves the page it was on, not one that never finishes loading",
   () =>

@@ -138,6 +138,9 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
   { key: "mod+shift+t", command: "view.reopenClosed" },
   { key: "mod+d", command: "diff.toggle", when: "!terminalFocus" },
   { key: "mod+shift+j", command: "preview.toggle" },
+  // While a page has the keyboard, the app's own back and forward give way to the page's.
+  { key: "mod+[", command: "preview.back", when: "previewFocus && previewOpen" },
+  { key: "mod+]", command: "preview.forward", when: "previewFocus && previewOpen" },
   { key: "mod+r", command: "preview.refresh", when: "previewFocus" },
   { key: "mod+l", command: "preview.focusUrl", when: "previewFocus" },
   { key: "mod+=", command: "preview.zoomIn", when: "previewFocus" },

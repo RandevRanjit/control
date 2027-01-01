@@ -185,6 +185,14 @@ export const PreviewStreamHostSetup = Schema.Struct({
 export type PreviewStreamHostSetup = typeof PreviewStreamHostSetup.Type;
 export const PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE = 4503;
 
+/** A tab's back and forward list, oldest first. */
+export const PreviewHistory = Schema.Struct({
+  entries: Schema.Array(Schema.Struct({ url: Schema.String, title: Schema.String })),
+  /** The entry on show. */
+  index: Schema.Int,
+});
+export type PreviewHistory = typeof PreviewHistory.Type;
+
 export const PreviewSessionSnapshot = Schema.Struct({
   threadId: TrimmedNonEmptyString,
   tabId: PreviewTabId,
@@ -221,6 +229,11 @@ export const PreviewSessionSnapshot = Schema.Struct({
   reveal: Schema.optional(Schema.Boolean),
   /** A fresh presentation request, including whether it overrides automatic-floating settings. */
   revealRequest: Schema.optional(Schema.Struct({ id: Schema.String, force: Schema.Boolean })),
+  /**
+   * Server tabs in a `preview.list` result only, when there is somewhere to go back or forward to:
+   * what a desktop that draws the tab afresh gives its page, after a restart or a window reload.
+   */
+  history: Schema.optional(PreviewHistory),
   updatedAt: Schema.String,
 });
 export type PreviewSessionSnapshot = typeof PreviewSessionSnapshot.Type;

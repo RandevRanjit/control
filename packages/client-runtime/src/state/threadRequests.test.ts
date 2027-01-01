@@ -293,3 +293,42 @@ it("restores old text answers without mutating history or replacing unchanged ro
   expect(project(answered)).toBe(result);
   expect(project({ ...answered, visibleTurnItems: [...rows] })[0]).toBe(result[0]);
 });
+
+it("gives a pending approval the reason the provider asked", () => {
+  const createdAt = v2Now;
+  const nodeId = NodeId.make("approval-node");
+  const approvalId = RuntimeRequestId.make("approval-with-reason");
+  const projection = {
+    runtimeRequests: [
+      {
+        id: approvalId,
+        nodeId,
+        providerTurnId: null,
+        nativeRequestRef: null,
+        kind: "command",
+        status: "pending",
+        responseCapability: {
+          type: "live",
+          providerSessionId: ProviderSessionId.make("approval-session"),
+        },
+        createdAt,
+        resolvedAt: null,
+      },
+    ],
+    turnItems: [
+      {
+        ...v2Projection.turnItems[0]!,
+        id: TurnItemId.make("approval-item"),
+        type: "approval_request",
+        requestId: approvalId,
+        requestKind: "command",
+        prompt: "Clear the build",
+        reason: "Dangerous rm operation",
+      },
+    ],
+  } as unknown as Pick<OrchestrationV2ThreadProjection, "runtimeRequests" | "turnItems">;
+
+  expect(derivePendingThreadRequests(projection).approvals).toMatchObject([
+    { detail: "Clear the build", reason: "Dangerous rm operation" },
+  ]);
+});

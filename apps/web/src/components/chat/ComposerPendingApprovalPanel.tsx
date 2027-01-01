@@ -69,6 +69,9 @@ export const ComposerPendingApprovalPanel = memo(function ComposerPendingApprova
           ? "Provider process is gone — interrupt or restart the run to respond."
           : approval.detail || fallbackLabel}
       </Detail>
+      {approval.reason ? (
+        <span className="text-2xs text-muted-foreground wrap-break-word">{approval.reason}</span>
+      ) : null}
     </span>
   );
 });

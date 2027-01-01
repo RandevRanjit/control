@@ -24,6 +24,24 @@ describe("ComposerPendingApprovalPanel", () => {
     expect(markup).not.toContain("Command approval requested");
   });
 
+  it("says why Claude asked under what the call does", () => {
+    const markup = renderToStaticMarkup(
+      <ComposerPendingApprovalPanel
+        approval={{
+          requestId: RuntimeRequestId.make("approval-reason"),
+          requestKind: "command",
+          createdAt: "2027-01-01T00:00:00.000Z",
+          detail: "Clear the build",
+          reason: "Dangerous rm operation on an unknown target",
+          responseCapability: "live",
+        }}
+        pendingCount={1}
+      />,
+    );
+
+    expect(markup).toMatch(/Clear the build.*Dangerous rm operation on an unknown target/);
+  });
+
   it("falls back to the approval kind when the provider sends an empty detail", () => {
     const markup = renderToStaticMarkup(
       <ComposerPendingApprovalPanel

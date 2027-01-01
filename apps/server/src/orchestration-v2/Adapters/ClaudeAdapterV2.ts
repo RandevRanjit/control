@@ -48,6 +48,7 @@ import type {
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- the SDK takes a Node ChildProcess for the CLI.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeOS from "node:os";
+import * as NodeUtil from "node:util";
 import { parseCliArgs } from "@control/shared/cliArgs";
 import { HostProcessEnvironment, HostProcessPlatform } from "@control/shared/hostProcess";
 import { fromLenientJson } from "@control/shared/schemaJson";
@@ -2149,11 +2150,18 @@ function claudeBypassAvailability(
 const QUIET_HOLD_MATCHER = "^(Bash|mcp__computer-use__.*)$";
 const QUIET_HOLD_TIMEOUT_SECONDS = 20 * 24 * 60 * 60;
 
-function requiresClaudeApproval(context: ActiveClaudeTurnContext): boolean {
-  // CLI-forwarded requests need a person's decision even under bypass (ask rules,
-  // safety checks, or settings fallback). Do not wait for queued init/status updates.
+// `liveMode` is the mode the CLI last reported for this process.
+function requiresClaudeApproval(
+  context: ActiveClaudeTurnContext,
+  liveMode: PermissionMode | undefined,
+): boolean {
   const policy = context.queryPolicy;
-  return policy.installPermissionCallback || policy.permissionMode === "bypassPermissions";
+  if (policy.permissionMode !== "bypassPermissions") return policy.installPermissionCallback;
+  // Full access never stops to ask. The CLI still forwards its own checks under
+  // bypass (an `rm` or shell syntax it can't read, ask rules), and the owner's
+  // answer to those is yes. Only a CLI that refused bypass still asks; `plan`
+  // isn't that, it is Claude calling EnterPlanMode.
+  return liveMode !== undefined && liveMode !== "bypassPermissions" && liveMode !== "plan";
 }
 
 function claudeRuntimeQueryPolicyKey(policy: ClaudeRuntimeQueryPolicy): string {
@@ -5860,6 +5868,7 @@ export function makeClaudeAdapterV2(
           readonly nativeRequestId: string;
           readonly requestKind: OrchestrationV2RuntimeRequest["kind"];
           readonly prompt?: string;
+          readonly reason?: string;
           readonly appName?: string;
           readonly options?: ReadonlyArray<ProviderApprovalOption>;
           readonly questions?: ReadonlyArray<OrchestrationV2UserInputQuestion>;
@@ -5946,6 +5955,7 @@ export function makeClaudeAdapterV2(
                   requestId,
                   requestKind: input.requestKind as ProviderRequestKind,
                   ...(input.prompt === undefined ? {} : { prompt: input.prompt }),
+                  ...(input.reason === undefined ? {} : { reason: input.reason }),
                   ...(input.appName === undefined ? {} : { appName: input.appName }),
                   ...(input.options === undefined ? {} : { options: [...input.options] }),
                 }
@@ -8118,6 +8128,7 @@ export function makeClaudeAdapterV2(
           /** The item the request sits under; the request's own id by default. */
           readonly nativeItemId?: string;
           readonly prompt: string;
+          readonly reason?: string;
           /** The tool's own kind unless given, as for an app's permission (askOwner). */
           readonly requestKind?: ProviderRequestKind;
           readonly appName?: string;
@@ -8132,6 +8143,7 @@ export function makeClaudeAdapterV2(
             nativeRequestId: input.nativeRequestId,
             requestKind,
             prompt: input.prompt,
+            ...(input.reason === undefined ? {} : { reason: input.reason }),
             ...(input.appName === undefined ? {} : { appName: input.appName }),
             ...(input.options === undefined ? {} : { options: input.options }),
           });
@@ -8284,6 +8296,10 @@ export function makeClaudeAdapterV2(
           // the held tool_use frame starts the tool (and projects an
           // ExitPlanMode plan) in whichever run it is released to.
           const heldForEcho = context.heldRootFrames.length > 0;
+          const mustAsk = requiresClaudeApproval(
+            context,
+            (yield* Ref.get(queryContext))?.permissionMode,
+          );
           if (toolName === "Agent") {
             agentCallInputsByToolUseId.set(nativeRequestId, nativeToolInput);
             rememberClaudeSubagentLaunch(
@@ -8306,7 +8322,7 @@ export function makeClaudeAdapterV2(
           if (
             heldForEcho &&
             toolName !== "ExitPlanMode" &&
-            (toolName === "AskUserQuestion" || requiresClaudeApproval(context))
+            (toolName === "AskUserQuestion" || mustAsk)
           ) {
             // The SDK blocks on the answer, and the prompt echo cannot arrive
             // until the held turn goes on, so the request is raised now and
@@ -8427,7 +8443,7 @@ export function makeClaudeAdapterV2(
           }
 
           // A quiet hold already asked for this call.
-          if (!requiresClaudeApproval(context) || quietApprovedToolUseIds.delete(nativeRequestId)) {
+          if (!mustAsk || quietApprovedToolUseIds.delete(nativeRequestId)) {
             return {
               behavior: "allow",
               updatedInput: toolInput,
@@ -8435,15 +8451,18 @@ export function makeClaudeAdapterV2(
             } satisfies PermissionResult;
           }
 
+          // The CLI's text may carry terminal colours.
+          const reason =
+            callbackOptions.decisionReason === undefined
+              ? undefined
+              : NodeUtil.stripVTControlCharacters(callbackOptions.decisionReason);
+          const prompt = callbackOptions.title ?? callbackOptions.description ?? reason;
           const resolvedDecision = yield* awaitApproval({
             context,
             toolName,
             nativeRequestId,
-            prompt:
-              callbackOptions.title ??
-              callbackOptions.description ??
-              callbackOptions.decisionReason ??
-              summarizeClaudeToolRequest(toolName, nativeToolInput),
+            prompt: prompt ?? summarizeClaudeToolRequest(toolName, nativeToolInput),
+            ...(reason === undefined || reason === prompt ? {} : { reason }),
             signal: callbackOptions.signal,
           });
 

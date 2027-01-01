@@ -38,7 +38,7 @@ Clients send typed WebSocket requests. The server turns them into commands. The 
 - **Touch live data.** Reading and copying `~/.control/userdata` is fine. Never start a server against it, open it read-write or clean it up.
 - **Touch `/Applications` or steal focus.** The installed Control.app runs the agents: never launch, quit, replace or change it. No `open`, no visible windows or apps, no Simulator.app, no headed browsers.
 - **Send for the owner.** Nothing CONTROL does on its own starts a turn: crash recovery, restore, import, migration and updates never send. The exceptions are auto-compact's maintenance turn, auto-resume continuing a chat the usage limit stopped, the burn-rate notice that tells working chats to stop spawning subagents, and an agent starting or messaging another session because the owner asked.
-- **Grant a permission the owner didn't give.** "Allow" comes only from his Accept.
+- **Grant a permission the owner didn't give.** "Allow" comes only from his Accept, or from Full access, which he picks per chat and which never stops to ask about a command.
 - **Weaken a lock.** No agent ends or shortens a lock, or acts on a locked group.
 - **Restart what isn't CONTROL's.** An update restarts only CONTROL's own idle chats; CONTROL chats that aren't idle are queued for the update. Never a terminal chat. Never run `claude daemon stop` or `claude respawn --all`; they end the owner's background sessions.
 - **Overwrite the owner's files without a copy.** Before CONTROL rewrites a file outside `~/.control` (today, `~/.claude/settings.json`), it keeps the previous copy.

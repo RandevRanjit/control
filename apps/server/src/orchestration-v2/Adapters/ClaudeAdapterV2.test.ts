@@ -3467,6 +3467,26 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           });
           assert.equal((yield* Fiber.join(decision))?.behavior, "deny");
         });
+        const runsWithoutAsking = Effect.fn("runsWithoutAsking")(function* (toolUseId: string) {
+          const input = { command: 'F=(${(f)"$(git diff --name-only)"}); echo $F' };
+          const decision = yield* Effect.promise(() =>
+            harness.getOpenedOptions()!.canUseTool!("Bash", input, {
+              signal: new AbortController().signal,
+              toolUseID: toolUseId,
+              requestId: `request-${toolUseId}`,
+              decisionReason: "Claude Code can't be sure it read this command.",
+            }),
+          ).pipe(Effect.forkScoped);
+          const first = yield* Effect.raceFirst(
+            Queue.take(harness.runtimeRequestReceipts).pipe(Effect.as("asked" as const)),
+            Fiber.join(decision),
+          );
+          assert.deepEqual(first, {
+            behavior: "allow",
+            updatedInput: input,
+            toolUseID: toolUseId,
+          });
+        });
         const enterPlan = (uuid: string) =>
           harness.offerAndWait(
             claudeSdkFrame({
@@ -3508,8 +3528,10 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         yield* start("/unrestricted");
         assert.equal(harness.getOpenedOptions()?.permissionMode, "bypassPermissions");
         assert.equal(harness.getOpenedOptions()?.allowDangerouslySkipPermissions, true);
-        // Asks the CLI forwards under bypass (ask rules, settings fallback) still need a decision.
-        yield* askAndDecline("forwarded-under-bypass");
+        // Full access never stops to ask, also once Claude has put itself in plan mode.
+        yield* runsWithoutAsking("forwarded-under-bypass");
+        yield* enterPlan("policy-own-plan");
+        yield* runsWithoutAsking("forwarded-in-its-own-plan");
         yield* harness.offerAndWait(
           claudeSdkFrame({
             type: "system",
@@ -3520,6 +3542,8 @@ describe("ClaudeAdapterV2 background wake turns", () => {
             session_id: WAKE_NATIVE_SESSION,
           }),
         );
+        // The CLI refused bypass, so this turn no longer has full access.
+        yield* askAndDecline("forwarded-after-downgrade");
         yield* finish;
         const unrestrictedOptions = harness.getOpenedOptions();
         yield* start("/unrestricted");
@@ -4080,7 +4104,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
 
   describe("Plan-mode tool approval", () => {
     const openPlanTurn = Effect.fn("openPlanTurn")(function* (
-      runtimeMode: "auto" | "full-access",
+      runtimeMode: "approval-required" | "auto" | "full-access",
       approvalPolicy?: "never",
     ) {
       const harness = yield* makeWakeHarness;
@@ -4129,6 +4153,50 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       );
       return { first, decision };
     });
+
+    it.effect("says why Claude asked beside what the call does", () =>
+      Effect.gen(function* () {
+        const turn = yield* openPlanTurn("approval-required");
+        const ask = (toolUseID: string, options: { description?: string }) =>
+          Effect.gen(function* () {
+            const decision = yield* Effect.promise(() =>
+              turn.canUseTool(
+                "Bash",
+                { command: 'rm -rf "$(cat target)"' },
+                {
+                  signal: new AbortController().signal,
+                  toolUseID,
+                  requestId: `request-${toolUseID}`,
+                  decisionReason: "\u001b[33mDangerous rm operation\u001b[39m",
+                  ...options,
+                },
+              ),
+            ).pipe(Effect.forkScoped);
+            const { runtimeRequest } = yield* Queue.take(turn.runtimeRequestReceipts);
+            yield* turn.runtime.respondToRuntimeRequest({
+              requestId: runtimeRequest.id,
+              decision: "decline",
+            });
+            yield* Fiber.join(decision);
+            return turn.events.flatMap((event) =>
+              event.type === "turn_item.updated" &&
+              event.turnItem.type === "approval_request" &&
+              event.turnItem.requestId === runtimeRequest.id
+                ? [{ prompt: event.turnItem.prompt, reason: event.turnItem.reason }]
+                : [],
+            )[0];
+          });
+        assert.deepEqual(yield* ask("described", { description: "Clear the build" }), {
+          prompt: "Clear the build",
+          reason: "Dangerous rm operation",
+        });
+        // With nothing else to show, the reason is the prompt and isn't said twice.
+        assert.deepEqual(yield* ask("undescribed", {}), {
+          prompt: "Dangerous rm operation",
+          reason: undefined,
+        });
+      }).pipe(Effect.scoped, Effect.provide(Layer.merge(IdAllocator.layer, NodeServices.layer))),
+    );
 
     it.effect.each([
       {
@@ -4224,6 +4292,11 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           attemptId: RunAttemptId.make("mcp-presentation"),
           text: "Check the weather",
           attachments: [],
+          runtimePolicy: ProviderAdapterV2RuntimePolicy.make({
+            runtimeMode: "approval-required",
+            interactionMode: "default",
+            cwd: "/workspace",
+          }),
         }),
       );
       const toolName = "mcp__weather__get_weather";

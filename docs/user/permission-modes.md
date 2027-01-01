@@ -24,7 +24,8 @@ Providers enforce permissions differently. Some read-only actions can proceed in
 **Auto** uses automatic review on Claude; providers without an equivalent
 fall back to asking.
 
-Claude can still ask in **Full access** when its settings disable bypass permissions or require
-approval for an action.
+**Full access** also answers yes to Claude Code's own safety checks and to `ask` rules in your Claude
+settings, so a thread never waits for you over a command. `deny` rules still block. If your Claude
+settings disable bypass permissions, **Full access** runs with approval checks and the thread says so.
 
 See the [provider guides](./install.md#providers) for setup and provider-specific limits.

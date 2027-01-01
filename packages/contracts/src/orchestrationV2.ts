@@ -1647,6 +1647,8 @@ export const OrchestrationV2TurnItem = Schema.Union([
     requestId: RuntimeRequestId,
     requestKind: ProviderRequestKind,
     prompt: Schema.optional(Schema.String),
+    /** Why the provider asked, when the prompt doesn't say. */
+    reason: Schema.optional(Schema.String),
     /** App requesting access, for mcp-elicitation approvals (#8058). */
     appName: Schema.optional(Schema.String),
     /** Approval choices advertised by the provider (#8058). */
@@ -2536,6 +2538,8 @@ export const OrchestrationV2TurnItemJson = Schema.Union([
     requestId: RuntimeRequestId,
     requestKind: ProviderRequestKind,
     prompt: Schema.optional(Schema.String),
+    /** Why the provider asked, when the prompt doesn't say. */
+    reason: Schema.optional(Schema.String),
     /** App requesting access, for mcp-elicitation approvals (#8058). */
     appName: Schema.optional(Schema.String),
     /** Approval choices advertised by the provider (#8058). */

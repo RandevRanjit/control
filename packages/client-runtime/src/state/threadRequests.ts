@@ -73,6 +73,8 @@ export interface ThreadPendingApproval {
   readonly requestKind: ProviderRequestKind;
   readonly createdAt: string;
   readonly detail?: string;
+  /** Why the provider asked, when `detail` doesn't say. */
+  readonly reason?: string;
   /** App requesting access for mcp-elicitation approvals (#8058). */
   readonly appName?: string;
   /** Approval choices advertised by the provider (#8058); defaults apply when absent. */
@@ -142,6 +144,7 @@ export function derivePendingThreadRequests(
       requestKind: request.kind,
       createdAt: DateTime.formatIso(request.createdAt),
       ...(item?.type === "approval_request" && item.prompt ? { detail: item.prompt } : {}),
+      ...(item?.type === "approval_request" && item.reason ? { reason: item.reason } : {}),
       ...(item?.type === "approval_request" && item.appName ? { appName: item.appName } : {}),
       ...(item?.type === "approval_request" && item.options !== undefined
         ? { options: item.options }

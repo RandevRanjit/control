@@ -46,6 +46,11 @@ export function PendingApprovalCard(props: PendingApprovalCardProps) {
           {props.approval.detail}
         </Text>
       ) : null}
+      {props.approval.reason ? (
+        <Text className="font-sans text-xs leading-normal text-foreground-secondary">
+          {props.approval.reason}
+        </Text>
+      ) : null}
       {!canRespond ? (
         <Text className="font-sans text-sm leading-5 text-adaptive-neutral-600-400">
           The provider process for this request is no longer available. Interrupt or restart the run

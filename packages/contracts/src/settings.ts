@@ -126,6 +126,14 @@ export const GlassOpacity = Schema.Int.check(
 export type GlassOpacity = typeof GlassOpacity.Type;
 const DEFAULT_GLASS_OPACITY: GlassOpacity = 80;
 
+/** Percent of the design's own brightness; 0 turns the light off. */
+export const MAX_COMPOSER_POINTER_LIGHT = 200;
+export const ComposerPointerLight = Schema.Int.check(
+  Schema.isBetween({ minimum: 0, maximum: MAX_COMPOSER_POINTER_LIGHT }),
+);
+export type ComposerPointerLight = typeof ComposerPointerLight.Type;
+const DEFAULT_COMPOSER_POINTER_LIGHT: ComposerPointerLight = 100;
+
 export const MIN_APPEARANCE_CONTRAST = 50;
 export const MAX_APPEARANCE_CONTRAST = 200;
 export const AppearanceContrast = Schema.Int.check(
@@ -396,6 +404,13 @@ export const ClientSettingsSchema = Schema.Struct({
   ),
   glassOpacity: GlassOpacity.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_GLASS_OPACITY)),
+  ),
+  // The blue light on the composer's edge (while a turn works, or the caret is in it) and down the
+  // right panel's (while a turn works). Off, each still lights up when the thread needs the user.
+  composerGlow: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  panelGlow: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  composerPointerLight: ComposerPointerLight.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_COMPOSER_POINTER_LIGHT)),
   ),
   fontSizeInterface: InterfaceFontSize.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_INTERFACE_FONT_SIZE)),
@@ -1538,6 +1553,9 @@ export const ClientSettingsPatch = Schema.Struct({
   diffLayout: Schema.optionalKey(DiffLayout),
   environmentIdentificationMode: Schema.optionalKey(EnvironmentIdentificationMode),
   glassOpacity: Schema.optionalKey(GlassOpacity),
+  composerGlow: Schema.optionalKey(Schema.Boolean),
+  panelGlow: Schema.optionalKey(Schema.Boolean),
+  composerPointerLight: Schema.optionalKey(ComposerPointerLight),
   onboardingCompletedAt: Schema.optionalKey(Schema.NullOr(Schema.String)),
   fontSizeInterface: Schema.optionalKey(InterfaceFontSize),
   fontSizePrompt: Schema.optionalKey(PromptFontSize),

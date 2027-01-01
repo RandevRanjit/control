@@ -949,6 +949,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(control-
   }
 }
 
+/* The scrollbar's lane stays opaque; --scroll-fade-lane: 0px for a scroller without one. */
 @utility topbar-scroll-fade {
   -webkit-mask-image:
     linear-gradient(
@@ -967,7 +968,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(control-
   -webkit-mask-size:
     100% calc(var(--workspace-titlebar-scroll-fade-height) + 1px),
     100% calc(100% - var(--workspace-titlebar-scroll-fade-height)),
-    var(--app-scrollbar-width) 100%;
+    var(--scroll-fade-lane, var(--app-scrollbar-width)) 100%;
   mask-image:
     linear-gradient(
       to bottom,
@@ -985,7 +986,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(control-
   mask-size:
     100% calc(var(--workspace-titlebar-scroll-fade-height) + 1px),
     100% calc(100% - var(--workspace-titlebar-scroll-fade-height)),
-    var(--app-scrollbar-width) 100%;
+    var(--scroll-fade-lane, var(--app-scrollbar-width)) 100%;
 }
 
 /* Virtualizers own their native scroll element, so they cannot use ScrollArea's

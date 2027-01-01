@@ -287,6 +287,17 @@ function ContrastAppearanceSync() {
     document.documentElement.dataset.chatWidth = chatWidth;
   }, [chatWidth]);
 
+  // finish.css reads these three.
+  const composerGlow = useClientSettings((settings) => settings.composerGlow);
+  const panelGlow = useClientSettings((settings) => settings.panelGlow);
+  const composerPointerLight = useClientSettings((settings) => settings.composerPointerLight);
+  useEffect(() => {
+    const root = document.documentElement;
+    root.dataset.composerGlow = composerGlow ? "on" : "off";
+    root.dataset.panelGlow = panelGlow ? "on" : "off";
+    root.style.setProperty("--composer-light", `${composerPointerLight / 100}`);
+  }, [composerGlow, panelGlow, composerPointerLight]);
+
   useEffect(() => {
     applyAppearanceContrast(document.documentElement, appearanceContrast);
   }, [appearanceContrast]);

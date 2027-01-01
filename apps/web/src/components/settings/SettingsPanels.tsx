@@ -32,6 +32,7 @@ import {
   MAX_AUTO_COMPACT_IDLE_MINUTES,
   MAX_AUTO_COMPACT_TOKENS,
   MAX_CODE_FONT_SIZE,
+  MAX_COMPOSER_POINTER_LIGHT,
   MAX_GLASS_OPACITY,
   MAX_INTERFACE_FONT_SIZE,
   MAX_PROMPT_FONT_SIZE,
@@ -452,6 +453,11 @@ export function useSettingsRestore(onRestored?: () => void) {
         ? ["Contrast"]
         : []),
       ...(settings.glassOpacity !== DEFAULT_UNIFIED_SETTINGS.glassOpacity ? ["Glass opacity"] : []),
+      ...(settings.composerGlow !== DEFAULT_UNIFIED_SETTINGS.composerGlow ? ["Composer glow"] : []),
+      ...(settings.panelGlow !== DEFAULT_UNIFIED_SETTINGS.panelGlow ? ["Panel glow"] : []),
+      ...(settings.composerPointerLight !== DEFAULT_UNIFIED_SETTINGS.composerPointerLight
+        ? ["Composer pointer light"]
+        : []),
       ...(settings.diffColorScheme !== DEFAULT_UNIFIED_SETTINGS.diffColorScheme
         ? ["Diff colors"]
         : []),
@@ -634,6 +640,9 @@ export function useSettingsRestore(onRestored?: () => void) {
       settings.fontSizePrompt,
       settings.fontSizeTerminal,
       settings.glassOpacity,
+      settings.composerGlow,
+      settings.panelGlow,
+      settings.composerPointerLight,
       settings.reduceMotion,
       settings.responseStreamingMode,
       settings.enableProviderUpdateChecks,
@@ -749,6 +758,9 @@ export function useSettingsRestore(onRestored?: () => void) {
       contextWindowMeterEnabled: DEFAULT_UNIFIED_SETTINGS.contextWindowMeterEnabled,
       environmentIdentificationMode: DEFAULT_UNIFIED_SETTINGS.environmentIdentificationMode,
       glassOpacity: DEFAULT_UNIFIED_SETTINGS.glassOpacity,
+      composerGlow: DEFAULT_UNIFIED_SETTINGS.composerGlow,
+      panelGlow: DEFAULT_UNIFIED_SETTINGS.panelGlow,
+      composerPointerLight: DEFAULT_UNIFIED_SETTINGS.composerPointerLight,
       reduceMotion: DEFAULT_UNIFIED_SETTINGS.reduceMotion,
       sidebarThreadPreviewCount: DEFAULT_UNIFIED_SETTINGS.sidebarThreadPreviewCount,
       sidebarProjectGroupingMode: DEFAULT_UNIFIED_SETTINGS.sidebarProjectGroupingMode,
@@ -1119,6 +1131,11 @@ export function AppearanceSettingsPanel() {
     "--settings-slider-progress": `${glassOpacityRatio * 100}%`,
     "--settings-slider-fill-offset": `${0.5 - glassOpacityRatio}rem`,
   } as CSSProperties;
+  const pointerLightRatio = settings.composerPointerLight / MAX_COMPOSER_POINTER_LIGHT;
+  const pointerLightSliderStyle = {
+    "--settings-slider-progress": `${pointerLightRatio * 100}%`,
+    "--settings-slider-fill-offset": `${0.5 - pointerLightRatio}rem`,
+  } as CSSProperties;
   const appearanceContrastRatio =
     (settings.appearanceContrast - MIN_APPEARANCE_CONTRAST) /
     (MAX_APPEARANCE_CONTRAST - MIN_APPEARANCE_CONTRAST);
@@ -1485,6 +1502,89 @@ export function AppearanceSettingsPanel() {
             }
           />
         ) : null}
+      </SettingsSection>
+
+      <SettingsSection id="glow" title="Glow">
+        <SettingsRow
+          {...searchableSetting("composer-glow")}
+          description="The blue ring around the composer, which circles while Claude works and holds still while you type. When off, it still lights up if Claude needs you."
+          resetAction={
+            settings.composerGlow !== DEFAULT_UNIFIED_SETTINGS.composerGlow ? (
+              <SettingResetButton
+                label="composer glow"
+                onClick={() =>
+                  updateSettings({ composerGlow: DEFAULT_UNIFIED_SETTINGS.composerGlow })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.composerGlow}
+              onCheckedChange={(checked) => updateSettings({ composerGlow: Boolean(checked) })}
+              aria-label="Composer glow"
+            />
+          }
+        />
+        <SettingsRow
+          {...searchableSetting("panel-glow")}
+          description="A blue light runs down the right panel's edge while Claude works. When off, it still lights up if Claude needs you."
+          resetAction={
+            settings.panelGlow !== DEFAULT_UNIFIED_SETTINGS.panelGlow ? (
+              <SettingResetButton
+                label="panel glow"
+                onClick={() => updateSettings({ panelGlow: DEFAULT_UNIFIED_SETTINGS.panelGlow })}
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.panelGlow}
+              onCheckedChange={(checked) => updateSettings({ panelGlow: Boolean(checked) })}
+              aria-label="Panel glow"
+            />
+          }
+        />
+        <SettingsRow
+          {...searchableSetting("setting-composer-pointer-light")}
+          description="How bright the light around the pointer is over the composer. 0% turns it off."
+          resetAction={
+            settings.composerPointerLight !== DEFAULT_UNIFIED_SETTINGS.composerPointerLight ? (
+              <SettingResetButton
+                label="composer pointer light"
+                onClick={() =>
+                  updateSettings({
+                    composerPointerLight: DEFAULT_UNIFIED_SETTINGS.composerPointerLight,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <div className="flex w-full items-center gap-3 sm:w-52">
+              <output
+                className="min-w-12 rounded-md bg-muted px-2 py-1 text-center font-mono text-xs font-medium tabular-nums text-foreground"
+                htmlFor="composer-pointer-light"
+              >
+                {settings.composerPointerLight}%
+              </output>
+              <input
+                aria-label="Composer pointer light"
+                className="settings-slider min-w-0 flex-1"
+                id="composer-pointer-light"
+                max={MAX_COMPOSER_POINTER_LIGHT}
+                min={0}
+                onChange={(event) =>
+                  updateSettings({ composerPointerLight: Number(event.currentTarget.value) })
+                }
+                step={5}
+                style={pointerLightSliderStyle}
+                type="range"
+                value={settings.composerPointerLight}
+              />
+            </div>
+          }
+        />
       </SettingsSection>
 
       <SettingsSection id="motion" title="Motion">

@@ -4,7 +4,9 @@ import { type ReactNode, type Ref, useEffect, useRef } from "react";
 
 import sprite from "../../control/sprite.svg?raw";
 
+import { isElectron } from "../../env";
 import { bloom, type BloomKind } from "../../finish";
+import { cn, isMacPlatform } from "../../lib/utils";
 import type { CardState, CardStateView } from "./cardState";
 
 /** The glyph sprite, inlined once at the app root so `<use href="#…">` resolves. */
@@ -86,6 +88,21 @@ export function EffortMeter(props: { readonly level: number }) {
       {[5, 4, 3, 2, 1].map((bar) => (
         <i key={bar} className={bar <= props.level ? "on" : undefined} />
       ))}
+    </span>
+  );
+}
+
+/**
+ * Room for the window's traffic lights in a top row. On a Mac the app's window draws the real ones
+ * there (trafficLightPosition 16, 20), which don't quite cover the design's, so those are left out.
+ */
+export function WindowLights() {
+  const native = isElectron && isMacPlatform(navigator.platform);
+  return (
+    <span className={cn("lights", native && "invisible")} aria-hidden="true">
+      <i />
+      <i />
+      <i />
     </span>
   );
 }

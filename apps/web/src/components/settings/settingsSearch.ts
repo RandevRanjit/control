@@ -266,6 +266,25 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["auto hide delay timing speed fast medium late seconds wait animation"],
   },
   {
+    id: "composer-glow",
+    title: "Composer glow",
+    to: "/settings/appearance",
+    searchTerms: ["blue light ring circle border edge aura working animation alive"],
+  },
+  {
+    id: "panel-glow",
+    title: "Panel glow",
+    to: "/settings/appearance",
+    searchTerms: ["blue light right panel sidebar edge seam working animation alive"],
+  },
+  {
+    // Prefixed because the slider control already owns the `composer-pointer-light` id.
+    id: "setting-composer-pointer-light",
+    title: "Composer pointer light",
+    to: "/settings/appearance",
+    searchTerms: ["glow mouse cursor brightness spotlight hover"],
+  },
+  {
     id: "reduce-motion",
     title: "Reduce motion",
     to: "/settings/appearance",

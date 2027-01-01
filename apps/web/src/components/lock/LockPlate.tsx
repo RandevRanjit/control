@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { isElectron } from "../../env";
 import { cn } from "../../lib/utils";
+import { WindowLights } from "../control/bloom";
 import { clockLabel, type LockChat, lockCounts } from "./lock.logic";
 
 // The sidebar's stair (§3.1, `.d-logo`: viewBox 19 × 12, stroke 2) at 20 px a unit, in 5 px cells.
@@ -151,12 +152,7 @@ export function LockPlate(props: {
         aria-label={`Locked until ${clockLabel(Date.parse(props.until))}`}
       >
         <div className={cn("t3-top", isElectron && "drag-region")}>
-          {/* Electron draws the real lights here (trafficLightPosition 16, 20). */}
-          <span className="lights" aria-hidden="true">
-            <i />
-            <i />
-            <i />
-          </span>
+          <WindowLights />
         </div>
         <div className="s-lk-pbody">
           <div className="s-lk-logobox">

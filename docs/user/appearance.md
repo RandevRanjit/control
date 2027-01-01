@@ -29,6 +29,14 @@ The controls retreat as the composer docks after you send the first message.
 Turn on **Composer context** to keep those controls visible after the thread starts. This preference
 applies to the web and desktop clients.
 
+## Glow
+
+While Claude works, a blue light circles the composer and another runs down the right panel's edge.
+The composer's ring also shows, still, while you type in it. **Composer glow** and **Panel glow** in
+**Settings → Appearance** turn each off; the edge still lights up when Claude needs you. **Composer pointer light** sets how bright the light around your
+pointer is over the composer, from 0% (off) to 200%. Reduce motion turns the pointer's light off
+too. On web and desktop only.
+
 ## Math
 
 **Render math**, on by default in **Settings → Appearance**, typesets LaTeX in a thread's messages

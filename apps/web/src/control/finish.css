@@ -76,8 +76,10 @@ html[data-motion="full"] :is(.t3-send:enabled, .pill.primary:enabled):hover::aft
 :is(.t3-card, .t3-comp, .d-ld, .pill, .t3-send, .dp-o, .hy-upd, .panel.float) { isolation: isolate; }
 :is(.t3-card, .d-ld, .dp-o, .hy-upd, .panel.float) { position: relative; }
 :is(.t3-card, .t3-comp, .d-ld, .pill, .t3-send, .dp-o, .hy-upd, .panel.float)::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none;
-  --lx: inherit; --ly: inherit; background: radial-gradient(130px circle at var(--lx) var(--ly), var(--fx-light-c), transparent); opacity: 0; transition: opacity var(--d-quick) var(--e-out); }
+  --lx: inherit; --ly: inherit; background: radial-gradient(130px circle at var(--lx) var(--ly), rgb(from var(--fx-light-c) r g b / calc(alpha * var(--fx-light-k, 1))), transparent); opacity: 0; transition: opacity var(--d-quick) var(--e-out); }
 [data-lit]:is(.t3-card, .t3-comp, .d-ld, .pill, .t3-send, .dp-o, .hy-upd, .panel.float)::before { opacity: 1; }
+/* Settings > Appearance > Composer pointer light, 0 to 2, for the composer and the buttons in it. */
+.t3-comp { --fx-light-k: var(--composer-light, 1); }
 
 /* ---------- depth ---------- */
 .t3-comp { box-shadow: var(--t3-compsh), var(--fx-e2); }
@@ -137,6 +139,11 @@ html[data-motion="full"] [data-thread-run="needs"] .fx-seam { animation: fx-lamp
 [data-thread-run="done"] :is(.fx-aura, .fx-seam) { background: var(--st-done); }
 html[data-motion="full"] [data-thread-run="done"] :is(.fx-aura, .fx-glow, .fx-seam) { animation: fx-out var(--d-scene) var(--e-sine) both; }
 [data-thread-run]:is([data-thread-run="needs"], [data-thread-run="done"]) :is(.fx-aura, .fx-seam) > i { display: none; }
+/* Settings > Appearance > Composer glow and Panel glow: off, an edge lights only when the thread needs the owner. The
+   composer's takes the caret's halo with it, or its edge would still be blue while the owner types. */
+html[data-composer-glow="off"] .t3-comp > .fx-halo,
+html[data-composer-glow="off"] [data-thread-run]:not([data-thread-run="needs"]) :is(.fx-aura, .fx-glow),
+html[data-panel-glow="off"] [data-thread-run]:not([data-thread-run="needs"]) .fx-seam { display: none; }
 
 /* ---------- finish: one ring on a lamp and one wash across its card; finish.ts adds and removes them ---------- */
 .fx-ring { position: absolute; inset: 0; border-radius: 50%; pointer-events: none; animation: fx-ring var(--d-scene) var(--e-out) both;

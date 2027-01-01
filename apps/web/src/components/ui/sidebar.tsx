@@ -1,12 +1,11 @@
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
 import { cva, type VariantProps } from "class-variance-authority";
-import { PanelLeft, PanelLeftClose } from "lucide";
+import { PanelLeftIcon } from "lucide-react";
 import * as React from "react";
 import { cn } from "~/lib/utils";
 import { Button } from "~/components/ui/button";
 import { Input, type InputProps } from "~/components/ui/input";
-import { MorphIcon } from "~/components/MorphIcon";
 import { ScrollArea } from "~/components/ui/scroll-area";
 import {
   Sheet,
@@ -396,14 +395,15 @@ function Sidebar({
         ) : null}
         <div
           className={cn(
-            "fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) md:flex",
+            // Above everything in the chat (index.css's layer order), so nothing in it shows over
+            // the sidebar while it slides.
+            "fixed inset-y-0 z-50 hidden h-svh w-(--sidebar-width) md:flex",
             autoHide
               ? cn(
-                  // Over the content, above the thread's own chrome and its z-40 layers (the
-                  // message minimap); a rim and a deep shadow lift it off the content. It slides
-                  // on the compositor, so it moves even while a route change holds panels still,
-                  // unless motion is reduced.
-                  "z-50 motion-safe:transition-[translate,box-shadow] motion-safe:duration-(--d-quick)",
+                  // Over the content; a rim and a deep shadow lift it off. It slides on the
+                  // compositor, so it moves even while a route change holds panels still, unless
+                  // motion is reduced.
+                  "motion-safe:transition-[translate,box-shadow] motion-safe:duration-(--d-quick)",
                   side === "left" ? "left-0" : "right-0",
                   autoHide.revealed
                     ? cn(
@@ -473,7 +473,7 @@ function SidebarTrigger({ className, onClick, ...props }: React.ComponentProps<t
       variant="ghost"
       {...props}
     >
-      <MorphIcon className="size-4" icon={isOpen ? PanelLeftClose : PanelLeft} />
+      <PanelLeftIcon className="size-4" />
       <span className="sr-only">Toggle Sidebar</span>
     </Button>
   );

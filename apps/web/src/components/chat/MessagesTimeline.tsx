@@ -298,6 +298,7 @@ import {
   type HandoffTimelineRun,
 } from "./V2LifecycleRow";
 import { SecretRequestCard } from "./SecretRequestCard";
+import { TimelineScrollbar } from "./TimelineScrollbar";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
 import { fitTimelineTurnLines } from "../control/turnLine";
 import { formatTurnTotals, type TurnTotals } from "../control/turnTotals";
@@ -1422,10 +1423,13 @@ const ConversationTimeline = memo(function ConversationTimeline({
 
   const canvas = useChatCanvas();
   const registerTimeline = canvas?.registerTimeline;
+  const [timelineScroller, setTimelineScroller] = useState<HTMLElement | null>(null);
   const setTimelineList = useCallback(
     (list: LegendListRef | null) => {
       listRef.current = list;
-      registerTimeline?.(list?.getScrollableNode() ?? null);
+      const scroller = list?.getScrollableNode() ?? null;
+      setTimelineScroller(scroller);
+      registerTimeline?.(scroller);
     },
     [listRef, registerTimeline],
   );
@@ -1555,7 +1559,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
         <TimelineRowActivityCtx value={activityState}>
           <TooltipScrollDismissArea
             ref={setTimelineViewportElement}
-            className="relative h-full min-h-0"
+            className="group/timeline relative h-full min-h-0"
             data-assistant-citation-viewport="true"
           >
             {onCiteAssistantText && citationThreadRef ? (
@@ -1608,11 +1612,14 @@ const ConversationTimeline = memo(function ConversationTimeline({
               onItemSizeChanged={reportContentOverflow}
               className={cn(
                 "messages-timeline-scroll scrollbar-gutter-both h-full min-h-0 overflow-x-hidden overscroll-y-contain [overflow-anchor:none]",
+                // TimelineScrollbar stands over the content instead.
+                "pointer-fine:[--scroll-fade-lane:0px] pointer-fine:[scrollbar-width:none]",
                 topFadeEnabled && "topbar-scroll-fade",
               )}
               ListHeaderComponent={listHeader}
               ListFooterComponent={timelineListFooter}
             />
+            <TimelineScrollbar viewport={timelineScroller} />
             <TimelineMinimap
               items={minimapItems}
               hasPersistentGutter={minimapHasPersistentGutter}

@@ -8,7 +8,7 @@ import { ChartNoAxesColumnIcon, ChevronLeftIcon, PanelLeftIcon, SettingsIcon } f
 
 import { cn } from "../../lib/utils";
 import { primaryServerProvidersAtom } from "../../state/server";
-import { Neon, StairLogo } from "../control/bloom";
+import { Neon, StairLogo, WindowLights } from "../control/bloom";
 import { useSidebar } from "../ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { isSidebarUtilityPage, useNavigateToMainApp } from "./mainAppLocation";
@@ -40,12 +40,7 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
 
   return (
     <div className={cn("t3-top", isElectron && "drag-region")}>
-      {/* Electron draws the real lights here (trafficLightPosition 16, 20). */}
-      <span className="lights" aria-hidden="true">
-        <i />
-        <i />
-        <i />
-      </span>
+      <WindowLights />
       <SidebarChromeButton className="t3-tg" label="Toggle main sidebar" onClick={toggleSidebar}>
         <PanelLeftIcon className="t3g" />
       </SidebarChromeButton>

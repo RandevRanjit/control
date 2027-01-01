@@ -609,6 +609,27 @@ describe("ClientSettings glass opacity", () => {
   });
 });
 
+describe("ClientSettings glow", () => {
+  it("lights the composer and the panel while a turn works unless turned off", () => {
+    expect(decodeClientSettings({})).toMatchObject({ composerGlow: true, panelGlow: true });
+    const off = { composerGlow: false, panelGlow: false };
+    expect(decodeClientSettingsPatch(off)).toEqual(off);
+    expect(encodeClientSettings(decodeClientSettings(off))).toMatchObject(off);
+  });
+
+  it("keeps the pointer's light at the design's brightness until it is changed", () => {
+    expect(decodeClientSettings({}).composerPointerLight).toBe(100);
+    for (const value of [0, 55, 200]) {
+      expect(decodeClientSettingsPatch({ composerPointerLight: value })).toEqual({
+        composerPointerLight: value,
+      });
+    }
+    for (const value of [-5, 205, 52.5]) {
+      expect(() => decodeClientSettings({ composerPointerLight: value })).toThrow();
+    }
+  });
+});
+
 describe("ClientSettings appearance contrast", () => {
   it("defaults to the theme's original contrast", () => {
     expect(decodeClientSettings({}).appearanceContrast).toBe(100);
